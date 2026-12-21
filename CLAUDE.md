@@ -328,7 +328,8 @@ cannot be tested end-to-end without it.
        ch_estimation/dmrs_pdcch.c + dmrs_sch.c, and asn1/rrc_nr.cc (SIB1/SI
        decoders). Extend `worker/sib_decoder/` (new NR path next to the LTE one);
        output JSON like the LTE "Content:" lines so readings_db stays.
-       Proposal NOT yet confirmed by the user (ask first thing): search a known
+       Confirmed by the user on 2026-12-21 (start on 2026-12-22, phase 1 first,
+       no need to ask again): search a known
        list of NR-ARFCN first (like -K; seeds from the Securcube CSV: 641376
        3620.64 MHz and 648480 3727.20 MHz, 637632 3564.48 MHz, all n78; SIB4/5 of
        decoded cells add more), full GSCN raster sweep later; bands n78 first,
