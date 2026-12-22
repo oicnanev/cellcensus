@@ -756,6 +756,9 @@ inline bool Decoder::run(Out& out)
   srsran_ue_dl_nr_args_t args = {};
   args.nof_rx_antennas        = 1;
   args.nof_max_prb            = N_;
+  // srsRAN skips PDCCH candidates whose DMRS correlation is below 0.5; weak cells and wide ALs sit at 0.2-0.4 (the DCI CRC
+  // filters the false ones). On air (641376): SIB1 4/10 with 0.5, 9/10 with 0.2 on the same captures
+  args.pdcch_dmrs_corr_thr    = 0.2f;
   cf_t* input[SRSRAN_MAX_PORTS] = {dummy_};
   if (srsran_ue_dl_nr_init(&ue_, input, &args) < SRSRAN_SUCCESS) {
     out.why = "ue_dl_init_failed";

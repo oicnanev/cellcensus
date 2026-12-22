@@ -1994,6 +1994,13 @@ Changes in this fork, newest last, with the reason for each.
     (the advertised carriers were already in it); forced run: one round, 3 new carriers, all gave a cell, +20 s.
     BW column: 10/20/100/90 MHz, old readings back-filled. Open: on 641376 the strongest cell (SNR 9) once gave
     no SIB1 while a weaker one did (co-channel interference? keep a capture with `--keep` next time).
+    **SIB1 PDCCH correlation threshold (2026-12-22)**: 10 consecutive captures of 641376 gave SIB1 in only 4/10
+    (SNR -5 to 9 dB; `no_sib1_found`, 9360 tries, no PDCCH candidate above DMRS correlation 0.42, best at the
+    expected slot/symbol). srsRAN skips candidates below 0.5; the SI pass already used 0.2. The same ten
+    captures with 0.2 in the SIB1 pass: 9/10, the four that decoded before are byte-identical, +0.5-0.8 s on
+    the failing ones (found by the VM session on a temporary copy). Now `args.pdcch_dmrs_corr_thr = 0.2` at
+    initialisation (`nr_sib1.h`), for SIB1 and SI. Still the DCI CRC that accepts or rejects a candidate.
+    Not yet re-measured on air (rebuild, then the list with `--si`: expect more SIB1 on weak cells).
     **Test checklist (VM, bladeRF)**: 1) `nr_scan.py --si` on the Portugal list: the log must show
     the SIB4 neighbour rounds (cells already in the list are not repeated) and the total time;
     2) look for `[additional cell N on this carrier]` lines (count them, and check that the main cell of
