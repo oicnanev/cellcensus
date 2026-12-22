@@ -1620,6 +1620,350 @@ Changes in this fork, newest last, with the reason for each.
     default (the web app labels 61.44 as a test). Changing the rate also
     reopens the board, which dropped it once (the first open after the switch).
 
+63. **5G NR, phase 1: SSB + MIB with the bladeRF** (2026-12-22). Goal (agreed
+    2026-12-21): decode 5G NR cells like the 4G ones, in three phases: (1) SSB
+    search, PCI, RSRP, real MIB; (2) SIB1 (PLMN, TAC, NCI) via PDCCH/PDSCH with
+    SI-RNTI; (3) SI messages (SIB2-5). Only the bladeRF can do it (a 3.5 GHz SSB
+    is 7.2 MHz wide, plus the CORESET0 later), the HackRF cannot.
+    - `worker/sib_decoder/nr_ssb_scan.cc` (built into the image as `nr_ssb_scan`)
+      runs srsRAN's `srsran_ssb_search` on a baseband file and prints one JSON
+      line (PCI, SSB index, RSRP/EPRE in dBFS, SNR, CFO, MIB). Exit 0 found,
+      2 none, 1 error. When the SSB raster does not fall on the subcarrier grid
+      (below 3 GHz: 1.2 MHz*N + 50 kHz*M) it rotates the samples digitally.
+    - `vol/scripts/nr_scan.py` records one 30.72 MSPS capture per group of SSBs
+      within ~25 MHz (one `bladeRF-cli` session for all, or the open
+      `lte_sib_decoder` with `rec`; SIGINT to stop), runs `nr_ssb_scan` on each
+      and saves a reading per cell: `rat='NR'`, SSB NR-ARFCN in `earfcn`, PCI,
+      RSRP, MIB as JSON. The capture centre is tuned so that the first SSB sits
+      exactly on the subcarrier grid.
+    - Seed list `vol/helpers/earfcns/nr_portugal.txt` (12 SSB NR-ARFCN of n28, n3,
+      n1, n78; no cell identities). A full GSCN sweep comes later.
+    - RSRP in dBm is an approximation (`dBFS + 30 - gain - 62`, like the 4G
+      path): to be calibrated against another scanner at the same place.
+    - Tested in the cloud without SDR: srsRAN's real n78 capture (PCI 500, SFN
+      978) gives the reference result; converted to a bladeRF-like 30.72 MSPS int16
+      capture with noise and CFO up to +-20 kHz it is still found at SNR 0 dB;
+      pure noise and an SSB outside the capture give no cell / an error;
+      `nr_scan.py` end to end with a fake `bladeRF-cli`. Not yet tested on air.
+    - Known caveat: with a large digital rotation the reported CFO can be off by
+      a few kHz although the MIB still decodes; the capture centre is tuned to
+      avoid the rotation for the first SSB of a group.
+
+    - **First test on air (2026-12-22, VM + bladeRF, antennas for <=2.7 GHz):** the
+      whole seed list (12 SSB, 7 captures) takes 5 s to analyse and found MIBs
+      (PCI, SFN, CORESET0, SearchSpace0) in n28, n1 and n78. The cells it found
+      are the same ones (PCI and carrier) that a commercial drive-test unit
+      measured at the same spot the day before, including two co-channel n78
+      sectors found in different runs (only the strongest per capture is
+      returned). Not found here: 9 of the 12 carriers; three of them were seen
+      by the other unit at the same spot (one n28 at about -83 dBm, two n78 at
+      about -95 dBm), so those are real misses to investigate (antenna for 3.5
+      GHz, SSB at the capture edge, repeated tries), the others had no cell at
+      all in its measurements here. RSRP in dBm differs from the other unit by
+      about -10 / +5 dB depending on the band: the gain offset needs a per-band
+      calibration. n78 gain 40, 50 and 60 made no difference to the cells found.
+
+    - **Weak cells (2026-12-22, from the on-air test):** an independent probe
+      (PSS/SSS correlation in numpy) showed a clear SSB at SNR ~0-3 dB for the
+      three carriers the scan missed, but `nr_ssb_scan` decoded 1 capture of 9.
+      Cause: srsRAN only decodes the PBCH when the DMRS correlation passes 0.5.
+      `nr_ssb_scan` now uses 0.2 (`-t` changes it; the PBCH CRC rejects false
+      alarms: no cell in pure noise) and, when the whole capture gives nothing,
+      retries each 20 ms window (the SSB period) alone. Synthetic captures:
+      found down to SNR ~-2 dB instead of ~0 dB. To be confirmed on air.
+      `--keep` file names now carry the centre to the kHz.
+
+    **Phase 1 test checklist (VM, bladeRF connected, outside any other scan):**
+    1. `docker compose build` (builds `nr_ssb_scan`); `docker compose run --rm worker`.
+    2. `python3 scripts/nr_scan.py --dry-run` prints the capture plan (7 captures).
+    3. `python3 scripts/nr_scan.py --arfcns 641376 --gain 50 -R /tmp/nr.sqlite` (n78,
+       3620.64 MHz): expect `PCI ..., SFN ..., CORESET0 ..., SS0 ...` in ~10 s.
+       No cell: try `--gain 40` and `60`, and `--keep /tmp/nr` to keep the capture.
+    4. The whole list: `python3 scripts/nr_scan.py -R /tmp/nr.sqlite`; compare PCIs
+       and RSRP with the other scanner at the same place.
+    5. Paste the output (the `[nr]` lines) back; do not commit the readings.
+
+64. **5G NR, phase 2: SIB1 (PLMN, TAC, NCI)** (2026-12-22). `nr_ssb_scan -1` (and
+    `nr_scan.py --sib1`) go on from the MIB to the SIB1 and give the NR cell
+    identity. Implemented in `worker/sib_decoder/nr_sib1.h` on srsRAN's `ue_dl_nr`
+    (PDCCH search, DCI 1_0, PDSCH, LDPC) and its ASN.1 (`rrc_nr`); what srsRAN
+    does not give is done there:
+    - **CORESET0** table for {30,30} kHz (TS 38.213 Table 13-4, typed from the
+      spec, n78) and {15,15} (Table 13-1; same as srsRAN's); other {SSB, common
+      SCS} pairs are reported as `coreset0_table_unsupported`. Its lowest RB is
+      `offset` RBs below the common RB that holds SSB subcarrier 0 minus
+      `k_SSB` (15 kHz units in FR1; `scs_common` is tried as a fallback unit).
+      `k_SSB` > 23 means this SSB has no SIB1 (reported as such, not an error).
+    - **SearchSpace0** timing (Table 13-11, FR1, pattern 1): slots `n0` and
+      `n0+1` of the frames whose SFN parity matches, first symbol 0, 1, 2 or
+      N_CORESET (odd SSB with two sets per slot). srsRAN has none of it.
+    - **Frame timing** from the SSB: `t_offset` (start of the CP of the first
+      SSB symbol) minus the position of that symbol in its half frame, with the
+      exact NR cyclic prefixes (the long CP adds 16 samples at 30.72 MSPS for
+      every numerology). Hypotheses tried if the first fails: one CP earlier/later.
+    - **Own OFDM demodulator**: srsRAN's `ue_dl_nr` FFT only does 15 kHz, so the
+      grid is built here (FFTW), after a digital shift of the capture to a
+      *virtual carrier* of CORESET0 width + 4 RB (2 RB guard each side), CFO
+      removal (from the SSB), a window starting half a CP early, and the
+      **phase compensation** of TS 38.211 5.4 (the carrier phase restarts at
+      each symbol; without it the PDSCH DMRS of different symbols do not agree).
+    - **CORESET not starting at symbol 0**: srsRAN's PDCCH DMRS assumes it does.
+      `worker/pdcch_start_symbol.patch` adds `srsran_coreset_t.start_symbol`
+      (used for the DMRS scrambling) and the grid handed to the PDCCH search is
+      the slot grid advanced by that many symbols.
+    - **DCI padding**: the DCI 1_0 size depends on the initial UL BWP, unknown
+      before SIB1: usual sizes (24, 25, 51, 52, 79, 106, 133, 162, 217, 245, 273
+      RB, and CORESET0's) are tried until a CRC passes.
+    - The SIB1 is saved in the readings as `mcc`, `mnc`, `plmns`, `tac`, `eci`
+      (= NCI, 36 bit), `enb_id` (= NCI >> 12), `cell_id` (= NCI & 0xfff), `cgi`
+      (`MCC-MNC-NCI`) and the `sib1` JSON. srsRAN's JSON writer leaves `{{` where
+      a choice has no name: it is rewritten as `{"setup":{`.
+    - `nr_scan.py --sib1`: **one capture per SSB** (0.34 s after the 50 ms
+      settling; see below why), centred 2.52 MHz below the SSB: CORESET0 (up to 17.3 MHz, mostly
+      below the SSB) then lies inside the +-13.8 MHz usable at 30.72 MSPS and the
+      SDR's DC spike stays out of the PSS/SSS. Without `--sib1` nothing changes.
+
+    **Tested in the cloud (no bladeRF there):** srsRAN's capture
+    `ue_dl_nr_pci500_rb52_si_coreset0_idx6_s15.36e6.dat` has an SSB and a real
+    SIB1 in the same subframe. `nr_ssb_scan -1` on it finds the SSB, derives
+    k_SSB = 6, CORESET0 idx 6, SS0 idx 0 from the MIB, gets the frame timing from
+    `t_offset` (no timing hypothesis needed), and decodes the SIB1 (PLMN
+    001-01, TAC 100, NCI 0x1234501 — a test cell). That validates the SSB timing, k_SSB,
+    CORESET0 and SS0 maths, the demodulator, the PDCCH/PDSCH and the ASN.1 at
+    15 kHz. **Not validated: 30 kHz** (n78): the CORESET0 table 13-4, long CP at
+    30 kHz and the symbol offsets of the SS0 rows with first symbol > 0 only
+    follow from the spec. The first on-air n78 run decides.
+
+    **First on-air run (2026-12-22, 5 cells, SIB1 0 of 5) and two bugs it showed.**
+    The PDCCH search found DCIs on the two n78 and the n1 cell (so the 30 kHz
+    CORESET0 table, the SS0 slots/first symbol and the frame timing are right),
+    but the PDSCH failed with `Inconsistent number of RE` (srsRAN never copies the
+    MIB's `typeA_pos` into the DMRS config: a `pos3` cell has its PDSCH from
+    symbol 3 and the DMRS was still put at symbol 2; fixed in `nr_sib1.h`,
+    reproduced offline by forcing pos3 on the test capture). Second: for SSBs off
+    the subcarrier grid (n28, 50 kHz raster) `nr_ssb_scan` rotated the capture and
+    changed the SSB frequency instead of the centre, which biased srsRAN's
+    measured CFO by the rotation (+4 kHz seen) and its NR phase compensation: now
+    the capture centre moves by the residual and the SSB keeps its true frequency.
+    n28 saturated at gain 50 (2.8 % and 12.8 % clipped samples): 15 is the default.
+
+    **Second on-air run: SIB1 decodes on air** (n78 and n28 cells; the n78 `pos3`
+    cell on the first try, so CORESET0 table 13-4, SS0 and the 30 kHz demodulator
+    work). Full list with `--sib1`: ~9 s, 5-6 cells, 2-3 with SIB1; some cells
+    (one n1 at SNR 9-10 dB, weak n78/n28) still give `no_sib1_found`, and a n78
+    cell decodes in about one capture of three regardless of SNR (open). Bug found:
+    srsRAN's `bitstring::to_number` computes `ptr[i] << (i * 8)` in `int`, so any
+    NCI >= 2^31 came out wrong (sign extension, 5th byte lost); `nr_sib1.h` now
+    builds TAC and NCI bit by bit. A SIB1 without `trackingAreaCode` (optional) is
+    saved with a NULL TAC instead of -1.
+
+    `nr_ssb_scan -1 -v` prints every SIB1 attempt on stderr (slot, SFN, first symbol, best PDCCH DMRS
+    correlation, DCIs found, PDSCH CRC): ~1.0 = a real PDCCH was demodulated, ~0.2-0.3 = noise.
+
+    **Why 0.34 s:** the `-v` diagnostics showed that several cells (n1, one n78) send
+    the SIB1 PDCCH only every 160 ms (SFN multiple of 16; another n78 cell every
+    40 ms), not every 20 ms as the SS0 table allows. A 120 ms capture then often
+    holds no SIB1 at all, and the decoder also looked only forward from the SSB's
+    frame. Now it looks at every frame of the capture, before and after the SSB, and
+    `--sib1` captures 0.34 s (on air: 431070 SIB1 3 of 4, 641376 2 of 4 at that
+    length, against 0 of 3 and 1 of 3 at 0.12 s).
+
+    **Third on-air run (0.34 s captures):** two full-list runs, 6 cells with MIB in
+    ~18 s each, SIB1 on 4 and 3 of them; every cell with decent signal (n28, n1 and
+    both n78) gave SIB1 at least once. The cells at SNR < 3 dB give no PDCCH at all.
+    One n78 capture had a DCI whose PDSCH passes the CRC but is not a SIB1
+    (`not_sib1`, rv=1): under investigation, `-v` now prints the payload bytes.
+    `nr_scan.py` uses `time.monotonic()` (chronyd stepped the VM clock by 553 s in
+    the middle of one run).
+
+    **Phase 3 (SIB2-5), written 2026-12-22, validated only offline.** `nr_ssb_scan -2`
+    (`nr_scan.py --si`, capture `--si-secs`, default 1.3 s) = SIB1 as before, then a
+    second pass over the same capture with the geometry that decoded the SIB1
+    (unit of k_SSB, timing hypothesis, UL BWP size): every SearchSpace0 occasion of
+    the capture is tried and each DCI with the SI indicator set is decoded as a
+    `BCCH-DL-SCH` message with `systemInformation`. All SIBs (2, 3, 4, 5, 6...)
+    of every message are kept, the first copy of each combination. Decisions:
+    - the SI window of each message is *not* computed: with one hypothesis per
+      occasion trying all of them costs milliseconds, and it avoids getting the
+      window formula of TS 38.331 5.2.2.3.2 wrong (the SIB1's `si-WindowLength`
+      and periodicities are only reported, with what is announced vs. found);
+    - only `searchSpaceOtherSystemInformation = 0` (= the SS0 occasions, TS 38.213
+      13) is implemented; a cell announcing another search space is reported
+      (`si_search_space`) and probably gives nothing;
+    - over a second the sample clock error moves the slots by about a CP: if
+      fewer SI messages than announced are found, the frame length is stretched by
+      +-CFO/carrier and the pass repeated (bladeRF: LO and sample clock share one
+      reference). The SIB1 search now covers the whole capture too;
+    - SI periods are 8-512 frames: 1.3 s covers up to rf128. A message with a
+      longer period (often SIB4/5/6...) needs `--si-secs` 2.6 or 5.2 (~0.25 GB of
+      RAM per second in `nr_ssb_scan`, which reads the capture as complex float);
+    - readings: `sib2`..`sib9` columns of the readings DB with the SIB as JSON
+      (names as in the ASN.1 module).
+    Cloud checks: the SI loop runs on the srsRAN SIB1 vector with `-2 -T`
+    (`-T`: the SI pass accepts the SIB1 itself, so it finds it again through the
+    new code path: 4 tries, 1 message), and a synthetic SystemInformation
+    (sib2 + sib3) packs, unpacks, becomes JSON and is not stored twice. There is
+    no real SI capture in the cloud: whether the SI DCI/PDSCH decode on air is the
+    VM's job (checklist below).
+
+    **First on-air phase 3 run (2 cells): no SIBs, because both cells send their SI
+    in `searchSpaceOtherSystemInformation = 1`, not in SearchSpace0.** Fixed: the
+    SIB1's `pdcch-ConfigCommon` search space (slot periodicity + offset, duration,
+    symbol bitmap, candidates per aggregation level; CORESET0 only) is parsed and
+    the SI pass tries exactly its occasions (type 0A); it falls back to the SS0
+    occasions when the search space is 0 or unusable. Also from that run: a
+    PDSCH whose payload is all zeros passes the LDPC CRC (an all-zero word is a
+    valid codeword) and used to give `not_sib1`; blocks of zeros are now
+    rejected (`zero_payload`). The announced SIB names are normalised
+    (`sibType2` -> `sib2`) so "got" and "announced" compare. `nr_scan.py` exits
+    with 1 when every capture failed (bladeRF gone from the USB). The srsRAN SIB1
+    vector has such a search space (period 1, symbol 0, one AL4 candidate): parsed
+    correctly in the cloud, but it carries no SI message to decode.
+
+    **Second phase 3 on-air analysis (saved captures, 2 cells):** with the right
+    search space one cell now gets its SI DCIs (SI-RNTI, type 0A, slot 7, every 32
+    frames) but srsRAN stops at `Row not implemented`: TS 38.214 Table
+    5.1.2.1.1-1 row 2 (SI-RNTI, type 0A) is not in the pinned srsRAN. New
+    `worker/si_time_ra_0a.patch` (fifth patch, in the Dockerfile) uses the
+    `pdsch-TimeDomainAllocationList` of the SIB1's pdsch-ConfigCommon, which the
+    decoder now reads (SLIV, k0, mapping type), or Default A if the SIB1 has none.
+    The other cell shows PDCCH energy in the SI window (first frame, slot 5,
+    symbol 0, DMRS correlation only 0.3-0.4) that does not decode with the one
+    configured AL8 candidate: the SI pass now also tries up to 2 candidates at
+    every level >= 2 (the CRC is RNTI-masked, so extra candidates do not give false
+    messages).
+
+    **Third phase 3 analysis (saved captures):** the TDRA fix works (no more
+    `Row not implemented`) but on 648480 every SI PDSCH fails the CRC (QPSK mcs 1,
+    S=2 L=12 on a `pos3` cell; the SIB1 of the same cell decodes), and on 154570 a
+    strong PDCCH DMRS (corr 0.93) in slot 5 symbol 0 of the first frame of each SI
+    window gives no DCI. Both are not understood yet, so `-v` in the SI pass now
+    prints every PDCCH candidate with correlation > 0.3 (AL, first CCE, EVM, CRC)
+    and, on a PDSCH CRC failure, the grant (S, L, k, mapping, DMRS position and
+    additional positions, MCS, RV, RE count, EVM). `nr_scan.py` keeps the output
+    of `bladeRF-cli` and prints its last lines when a capture fails ("No bladeRF
+    device(s) available"). Note for the web app: its persistent `lte_sib_decoder`
+    keeps the bladeRF open, so `nr_scan.py` in another container cannot capture
+    until the web app is idle/restarted.
+
+    **DMRS reference point of the other SI messages (VM analysis, 648480):** the
+    PDSCH DMRS sequence is indexed from CORESET0's lowest RB only for a PDSCH of a
+    Type0-PDCCH search space (SIB1); every other SI message counts from common RB 0
+    (TS 38.211 7.4.1.1.2; srsRAN applies the CORESET0 reference to every SI-RNTI).
+    A wrong sequence offset gives a bad channel estimate and always a CRC failure.
+    When the SI comes from `searchSpaceOtherSystemInformation != 0` the decoder now
+    offsets the sequence by the CRB index of CORESET0's lowest RB
+    (`offsetToPointA * 15 kHz / scs - CORESET0 offset`, from the SIB1 and the MIB):
+    srsRAN subtracts `reference_point_k_rb` from the grid RB index, so a negative
+    value adds it. Unverified on air. For 154570 the VM found two separate AL4
+    PDCCHs (CCE 0 and 4, DMRS corr up to 0.93) in the first frame of each SI window
+    that do not pass the SI-RNTI CRC (the configured candidate is one AL8): `-v` now
+    also tries the P-RNTI on those occasions and prints a paging DCI if it finds one.
+
+    **Phase 3 works on air (2026-12-22):** with the DMRS reference fix, 648480,
+    431070 and 641376 each receive every SIB they announce (sib2/3/5, sib2-5,
+    sib2-5), one cell at a time (7-8 s each) and in the whole-list run (66 s, 6
+    cells with MIB, 4 with SIB1, 3 with SIB2-5); the readings DB columns
+    `sib2`..`sib5` match. 154570 (n28) still gets no SI: two AL4 PDCCHs with DMRS
+    correlation up to 0.9 in the first frame of each SI window fail the SI-RNTI CRC
+    (and the P-RNTI one). New `worker/pdcch_crc_residual.patch` (sixth patch):
+    `srsran_pdcch_nr_res_t.crc_residual` = recomputed CRC xor received CRC; if its
+    upper 8 bits are 0 the polar decoding was right and the low 16 bits are the
+    RNTI used xor the real RNTI, so `-v` now prints "the RNTI of this PDCCH is
+    probably 0x...." for every candidate that decodes but has another RNTI.
+    The SIB1 line of `nr_scan.py` shows the SIB1 geometry again (it used to show
+    the last SI message's).
+
+    **154570 (n28), 3rd analysis:** the AL2/AL4 candidates decode to the same
+    garbage in different windows (so the transmitted content is fixed, as SI is),
+    no RNTI is recognisable, and the one configured AL8 candidate shows DMRS
+    correlation 0.35-0.41 and is never decoded: srsRAN skips candidates below
+    `pdcch_dmrs_corr_thr` 0.5. Hypothesis: one AL8 DCI whose correlation over the
+    8 CCEs drops (precoder changing between halves) while each half reaches 0.9.
+    The SI pass now lowers the threshold to 0.2 (the 24-bit CRC rejects false
+    candidates). Full list on air with `--si` after the CRC-residual patch: 64.7 s,
+    no regressions. Untested for 154570.
+
+    **Phase 3 complete on air (2026-12-22):** the lower correlation threshold made
+    154570's AL8 DCI decode (CRC ok at correlation 0.35-0.41; `sii=1`, then sib2 +
+    sib4). Last full list with `--si`: 61.4 s, 6 cells with MIB, 5 with SIB1, and
+    all 5 got every SIB they announce (154570, 431070, 637632, 648480; 641376
+    failed SIB1 in that run at SNR 1.4 dB, it decoded in others). Open: cells
+    below ~2 dB SNR (156750), several PCIs per carrier, per-band RSRP
+    calibration, n78 637632 is now decoded at SNR 7 dB.
+
+    **Phase 2 test checklist (VM, bladeRF connected):**
+    1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
+       is rebuilt, ~15-20 min on arm64).
+    2. Self-test, inside the container, no radio needed:
+       `nr_sib1_selftest -i /srsRAN_4G/lib/src/phy/ue/test/ue_dl_nr_pci500_rb52_si_coreset0_idx6_s15.36e6.dat -r 15.36e6 -c 1842.5e6 -s 1840.25e6 -p 500 -C 6 -k 6 -n 0`
+       must print `ok=1` and `mcc=001 mnc=01 tac=100`.
+    3. `python3 scripts/nr_scan.py --sib1 --arfcns 648480 --gain 50 -R /tmp/nr.sqlite`
+       (n78): expect the `[nr]` PCI line plus `SIB1: PLMN ..., TAC ..., NCI ...`;
+       if `SIB1: not decoded (<why>)`, add `--keep /tmp/nr` and paste the lines
+       (`no_sib1_found` with `tries` > 0 means the geometry is wrong or the signal
+       too weak; compare with the Securcube TAC/NCI of that cell).
+    4. Same for the other decoded cells (n28 154570 and 156750, n1 431070, n78
+       641376); then the whole list with `--sib1`.
+    5. Paste the output back; do not commit readings, PCIs, TACs or NCIs.
+
+    **Phase 3 test checklist (VM, bladeRF connected):**
+    1. `git pull`, `docker compose build` (only the last layers).
+    2. `python3 scripts/nr_scan.py --si --arfcns 648480 -R /tmp/nr.sqlite --keep /tmp/nr`
+       (1.3 s capture): expect the SIB1 line and `SI: got sib2 sib3 ...; announced
+       ... (sib2 every N fr, ...)`. Report got vs announced per cell.
+    3. For a cell where an announced SIB is missing: re-run `nr_ssb_scan -2 -v` on
+       the kept capture and paste the `try`/`DCI`/`PDSCH` lines of the SI pass
+       (SI DCIs have `sii=1`); also try `--si-secs 2.6` (SIB with a long period).
+    4. Whole list with `--si`: time, cells, SIB1 and SIB2-5 per cell (no TACs/NCIs).
+    5. `sqlite3 /tmp/nr.sqlite 'select earfcn, sib2 is not null, sib3 is not null,
+       sib4 is not null, sib5 is not null from readings'` to check the DB columns.
+
+65. **Web app: technology and band notation** (2026-12-22). Every reading shows its
+    technology as a coloured badge, **5G** (NR, violet), **4G** (LTE, blue) or
+    **2G** (GSM, amber), in a new "Tech" column before the band; the band uses the
+    3GPP notation of each system: `B20` (LTE), `n78` (NR), `GSM900` / `DCS1800`
+    (the numbers collide: B1/n1, B3/n3, B28/n28 are the same frequencies on
+    different technologies, so the band alone does not say what was heard). The
+    same badge is in the map popups, and the marker ring takes the colour of the
+    technology of the strongest reading at that place. A "Technology" filter next
+    to the scan filter; the default sort is technology first (5G, 4G, 2G), newest
+    first inside each (a saved sort in the browser still wins; the Tech column sorts
+    like the others). The reading detail of an NR cell says NR-ARFCN / SSB
+    frequency / NCI / gNB ID instead of EARFCN / DL frequency / ECI / eNB ID. The
+    server now reports `rat` as `LTE` for old rows (NULL in the database).
+    The demo database (`vol/webapp/demo/make_demo_db.py`, fictitious data) has NR
+    readings too. After pulling: `sudo systemctl restart cellcensus-webapp`.
+
+66. **Web app: 5G NR scans** (2026-12-22). New mode **"5G only (NR, bladeRF)"** and a
+    checkbox **"Also 5G (NR, bladeRF)"** (after LTE and 2G, like "Also 2G"; remembered
+    per browser). The step runs `vol/scripts/nr_scan.py --si`: SSB search, MIB, SIB1 and
+    SIB2-5 (the depth validated on air, ~1 min for the list) on the **known list plus the
+    learned carriers**: `helpers/earfcns/nr_portugal.txt` and every NR-ARFCN that already
+    gave an `NR` reading in the database, ascending. SIB4/SIB5 neighbours of decoded cells
+    are not followed yet. bladeRF only (a 30.72 MSPS capture of n78 is beyond a HackRF):
+    other SDRs get an error. Band, gain and ppm fields do not apply (gains are chosen per
+    frequency by `nr_scan.py`: 15 below 1 GHz, 40 up to 3 GHz, 50 above). With 5G ticked the
+    bladeRF uses RX1 only (as with 2G). The scan list shows "5G" for these scans and the
+    status line follows `[nr]` lines (task "5G capture", current NR-ARFCN). A persistent
+    `lte_sib_decoder` must run at 30.72 MSPS (the default) or `nr_scan.py` asks to stop it.
+    **Tested in the VM (2026-12-22)**: "5G only" 65 s, 5 cells with MIB, 4 with SIB1 and
+    SIB2-5; Portugal preset + 2G + 5G 183 s (LTE 88 s, 2G 15 s, 5G 80 s), in order and
+    without errors; HackRF gets the "needs a bladeRF" error. Known: the BW column is empty
+    for NR (carrier bandwidth is in SIB1, not parsed yet); at 61.44 MSPS the 5G step fails
+    (the run log warns); a persistent decoder started by the web app keeps the bladeRF, so a
+    manual `nr_scan.py` in another container fails meanwhile.
+    **BW column for NR (2026-12-22)**: `nr_scan.py` now saves `bandwidth_mhz` from the SIB1
+    (`servingCellConfigCommon.downlinkConfigCommon.frequencyInfoDL.scs-SpecificCarrierList`, the
+    widest `carrierBandwidth`), matched to the FR1 channel bandwidths of TS 38.101-1 table
+    5.3.2-1 (e.g. 273 PRB at 30 kHz = 100 MHz, 52 PRB at 15 kHz = 10 MHz; an off-table value
+    falls back to 12 x PRB x SCS). Only readings with a decoded SIB1 get it; old NR readings are back-filled from their
+    stored SIB1 when the database is opened (`readings_db.connect`), so no rescan is needed.
+    The helper lives in `readings_db.py`. Tested on srsRAN's real SIB1 vector (52 PRB, 15 kHz -> 10 MHz).
+    **Original test steps**: restart the service, pick "5G only", Run: the readings table must
+    fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
+    Portugal preset and check that LTE, 2G and 5G steps run in order.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

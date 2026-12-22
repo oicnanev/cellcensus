@@ -58,8 +58,9 @@ function tick() {
     // st.bands: the steps that have a band (LTE bands, "2G"), not an LTE list
     const steps = st.bands || [];
     const lte = steps.filter((b) => /^\d+$/.test(String(b))).length;
+    const extra = ["2G", "5G"].filter((x) => steps.includes(x));
     const parts = [st.run > 1 ? `${st.run} runs` : "", lte > 1 ? `${lte} bands` : "",
-      steps.includes("2G") ? "with 2G" : ""].filter(Boolean);
+      extra.length ? "with " + extra.join(" + ") : ""].filter(Boolean);
     el.textContent = `last ${st.run > 1 ? "session" : "run"} ${hms((Date.parse(st.finished) - Date.parse(st.started)) / 1000)}` +
       (parts.length ? ` (${parts.join(", ")})` : "");
   } else {
@@ -112,9 +113,15 @@ function stepLabel(b) {
   return b == null || b === "" ? "LTE" : /^\d+$/.test(String(b)) ? `B${b}` : String(b);
 }
 
-// LTE bands are numbers (B20), GSM ones names (GSM900)
+// LTE bands are numbers (B20), NR ones n78 and GSM ones names (GSM900)
 const bandLabel = (b) => (/^\d+$/.test(String(b)) ? `B${b}` : String(b ?? ""));
 const isGsm = (r) => r.rat === "GSM";
+const isNr = (r) => r.rat === "NR";
+// technology of a reading: coloured badge (2G GSM, 4G LTE, 5G NR)
+const techOf = (r) => (isGsm(r) ? "2G" : isNr(r) ? "5G" : "4G");
+const TECH_RANK = { "5G": 0, "4G": 1, "2G": 2 };
+const techHtml = (r) => `<span class="tech tech-${techOf(r)}" title="${isNr(r) ? "NR" : isGsm(r) ? "GSM" : "LTE"}">${techOf(r)}</span>`;
+const TECH_COLOR = { "5G": "#7c3aed", "4G": "#2563eb", "2G": "#b45309" };
 // what stands in for a missing CGI. GSM "BSIC only": the SCH decoded (it only
 // exists in GSM, so not 3G) but no system information did: weak or interfered
 const missingCgi = (r, lteDefault = "") => isGsm(r)
@@ -161,11 +168,12 @@ function drawReadings() {
   for (const list of places.values()) {
     const best = Math.max(...list.map((r) => r.rsrp ?? -200));
     const m = L.circleMarker([list[0].lat, list[0].lon], {
-      radius: 8 + Math.min(list.length, 8), color: "#111827", weight: 1,
+      radius: 8 + Math.min(list.length, 8), weight: 3,
+      color: TECH_COLOR[techOf(list.reduce((a, b) => ((b.rsrp ?? -200) > (a.rsrp ?? -200) ? b : a)))],
       fillColor: rsrpColor(best > -200 ? best : null), fillOpacity: 0.85,
     });
     const rows = list.map((r) =>
-      `<tr><td>${esc(bandLabel(r.band))}</td><td>${esc(r.dl_freq_mhz ?? "")} MHz</td><td>${esc(r.earfcn)}</td>` +
+      `<tr><td>${techHtml(r)}</td><td>${esc(bandLabel(r.band))}</td><td>${esc(r.dl_freq_mhz ?? "")} MHz</td><td>${esc(r.earfcn)}</td>` +
       `<td>${isGsm(r) ? "BSIC" : "PCI"} ${esc(r.pci ?? "?")}</td>` +
       `<td>${cgiHtml(r)}</td>` +
       `<td>${r.rsrp != null ? esc(r.rsrp) + " dBm" : ""}</td></tr>`).join("");
@@ -270,7 +278,8 @@ $("#loc-pick").onclick = () => setPicking(!picking);
 // sort keys of the readings table headers (data-sort); empty values always go last
 const SORT_KEYS = {
   time: (r) => r.time,
-  band: (r) => (r.band != null ? Number(r.band) : null),
+  tech: (r) => TECH_RANK[techOf(r)],
+  band: (r) => (r.band != null ? TECH_RANK[techOf(r)] * 1000 + (Number(String(r.band).replace(/\D/g, "")) || 0) : null),
   freq: (r) => r.dl_freq_mhz,
   bw: (r) => r.bandwidth_mhz,
   earfcn: (r) => r.earfcn,
@@ -286,7 +295,8 @@ const SORT_KEYS = {
 };
 // first click on a column: newest / strongest / most complete first, otherwise ascending
 const DESC_FIRST = new Set(["time", "rsrp", "sibs"]);
-let sortBy = { key: "time", dir: "desc" };
+// default: technology first (5G, 4G, 2G), newest first inside each
+let sortBy = { key: "tech", dir: "asc" };
 try {
   const saved = JSON.parse(localStorage.getItem("readingsSort") || "null");
   if (saved && SORT_KEYS[saved.key] && (saved.dir === "asc" || saved.dir === "desc")) sortBy = saved;
@@ -299,6 +309,7 @@ function compareReadings(a, b) {
   if (va == null) return 1;
   if (vb == null) return -1;
   const c = typeof va === "string" ? va.localeCompare(vb, undefined, { numeric: true }) : va - vb;
+  // inside equal technologies (default view) the newest first
   return (sortBy.dir === "asc" ? c : -c) || b.id - a.id;
 }
 
@@ -324,8 +335,11 @@ document.querySelector("#readings thead").onclick = (e) => {
 
 function filteredReadings() {
   const sid = $("#scan-filter").value;
-  const all = [...readings.values()];
-  return sid ? all.filter((r) => String(r.scan_id) === sid) : all;
+  const tech = $("#tech-filter").value;
+  let all = [...readings.values()];
+  if (sid) all = all.filter((r) => String(r.scan_id) === sid);
+  if (tech) all = all.filter((r) => techOf(r) === tech);
+  return all;
 }
 
 function renderTable(freshId) {
@@ -335,7 +349,7 @@ function renderTable(freshId) {
     const sibs = decodedText(r);
     const time = new Date(r.time).toLocaleString();
     return `<tr data-id="${r.id}"${r.id === freshId ? ' class="fresh"' : ""}>` +
-      `<td>${esc(time)}</td><td>${esc(r.band)}</td>` +
+      `<td>${esc(time)}</td><td>${techHtml(r)}</td><td>${esc(bandLabel(r.band))}</td>` +
       `<td>${r.dl_freq_mhz != null ? esc(r.dl_freq_mhz) + " MHz" : ""}</td>` +
       `<td>${r.bandwidth_mhz != null ? esc(r.bandwidth_mhz) + " MHz" : ""}</td><td>${esc(r.earfcn)}</td><td>${esc(r.pci ?? "")}</td>` +
       `<td>${cgiHtml(r)}</td><td>${plmnHtml(r.plmns)}</td><td>${esc(r.tac ?? "")}</td>` +
@@ -353,6 +367,7 @@ $("#readings tbody").onclick = (e) => {
   if (tr) showDetail(Number(tr.dataset.id));
 };
 $("#scan-filter").onchange = () => renderTable();
+$("#tech-filter").onchange = () => renderTable();
 
 // export: the scan chosen in the filter, or every scan
 $("#export-csv").onclick = () => {
@@ -386,7 +401,7 @@ async function loadScans() {
   const cur = sel.value;
   sel.innerHTML = '<option value="">all</option>' + scans.map((s) =>
     `<option value="${s.id}">#${s.id} ${esc(new Date(s.started).toLocaleString())}` +
-    `${s.band ? " B" + esc(s.band) : ""}${(s.args || "").startsWith("gsm_scan") ? " 2G" : ""} · ${s.readings} reading(s)` +
+    `${s.band ? " B" + esc(s.band) : ""}${(s.args || "").startsWith("gsm_scan") ? " 2G" : (s.args || "").startsWith("nr_scan") ? " 5G" : ""} · ${s.readings} reading(s)` +
     `${s.finished ? " · " + hms((Date.parse(s.finished) - Date.parse(s.started)) / 1000) : " · running"}` +
     `</option>`).join("");
   sel.value = cur;
@@ -395,16 +410,18 @@ async function loadScans() {
 async function showDetail(id) {
   const r = await api(`/api/readings/${id}`);
   if (r.rat === "GSM") return showGsmDetail(r);
-  $("#detail-title").textContent = `EARFCN ${r.earfcn} · PCI ${r.pci ?? "?"} · ` +
+  $("#detail-title").textContent = `${techOf(r)} · ${isNr(r) ? "NR-ARFCN" : "EARFCN"} ${r.earfcn} · PCI ${r.pci ?? "?"} · ` +
     (r.cgi ?? (r.detection === "pss" ? "detected only" : "no SIB1"));
   const fields = [
-    ["Time", r.time], ["Updated", r.updated], ["Scan", r.scan_id], ["Band", r.band],
-    ["DL frequency", r.dl_freq_mhz != null ? r.dl_freq_mhz + " MHz" : ""],
-    ["PLMNs", r.plmns], ["TAC", r.tac], ["ECI", r.eci], ["eNB ID", r.enb_id], ["Cell ID", r.cell_id],
+    ["Time", r.time], ["Updated", r.updated], ["Scan", r.scan_id],
+    ["Technology", `${techOf(r)} (${isNr(r) ? "NR" : "LTE"})`], ["Band", bandLabel(r.band)],
+    [isNr(r) ? "SSB frequency" : "DL frequency", r.dl_freq_mhz != null ? r.dl_freq_mhz + " MHz" : ""],
+    ["PLMNs", r.plmns], ["TAC", r.tac], [isNr(r) ? "NCI" : "ECI", r.eci], [isNr(r) ? "gNB ID" : "eNB ID", r.enb_id],
+    ["Cell ID", r.cell_id],
     ["RSRP", r.rsrp != null ? r.rsrp + " dBm" : ""],
     ["Bandwidth", r.bandwidth_mhz != null ? r.bandwidth_mhz + " MHz" : ""],
     ["Detection", r.detection === "pss" ? "PSS/SSS only (not decoded: too wide for this SDR)"
-      : r.detection === "decoder" ? "decoded by lte_sib_decoder" : "decoded by srsue"],
+      : r.detection === "decoder" ? (isNr(r) ? "decoded by nr_ssb_scan" : "decoded by lte_sib_decoder") : "decoded by srsue"],
     ["Location", r.lat != null ? `${r.lat}, ${r.lon}` : ""],
     ["Accuracy", r.accuracy_m != null ? Math.round(r.accuracy_m) + " m" : ""],
     ["Location source", r.location_source], ["Location time", r.location_time],
@@ -480,6 +497,9 @@ applySdr(false);
 // "Also 2G" is remembered per browser
 try { form.gsm.checked = localStorage.getItem("gsm") === "1"; } catch (e) {}
 form.gsm.onchange = () => { try { localStorage.setItem("gsm", form.gsm.checked ? "1" : "0"); } catch (e) {} };
+// "Also 5G" too
+try { form.nr.checked = localStorage.getItem("nr") === "1"; } catch (e) {}
+form.nr.onchange = () => { try { localStorage.setItem("nr", form.nr.checked ? "1" : "0"); } catch (e) {} };
 
 // "Repeat until Stop" (not remembered: a page reload must not start endless runs).
 // Changed during a run it applies at once: unticked, the run in progress is the last.
@@ -489,10 +509,12 @@ form.repeat.onchange = () => {
 
 function updateFormMode() {
   const mode = form.mode.value;
-  document.querySelector(".for-band").style.display = mode === "list" || mode === "gsm" ? "none" : "";
-  document.querySelector(".for-bands").style.display =
-    mode !== "list" && mode !== "gsm" && form.band.value === "custom" ? "" : "none";
-  for (const el of document.querySelectorAll(".for-lte")) el.style.display = mode === "gsm" ? "none" : "";
+  const noBand = mode === "list" || mode === "gsm" || mode === "nr";
+  document.querySelector(".for-band").style.display = noBand ? "none" : "";
+  document.querySelector(".for-bands").style.display = !noBand && form.band.value === "custom" ? "" : "none";
+  for (const el of document.querySelectorAll(".for-lte")) el.style.display = mode === "gsm" || mode === "nr" ? "none" : "";
+  // "Also 5G" stays visible in every mode but 5G only
+  form.nr.closest("label").style.display = mode === "nr" ? "none" : "";
   document.querySelector(".for-list").style.display = mode === "list" ? "" : "none";
 }
 // mode and band are remembered per browser (default: the known-EARFCN preset)
@@ -506,6 +528,7 @@ form.onsubmit = async (e) => {
   const body = Object.fromEntries(new FormData(form));
   body.recursive = form.recursive.checked;
   body.gsm = form.gsm.checked;
+  body.nr = form.nr.checked;
   body.repeat = form.repeat.checked;
   try {
     await api("/api/scan", body);
@@ -529,7 +552,7 @@ function showStatus(st) {
   if (st.band) parts.push(bandLabel(st.band));
   if (st.scan_id) parts.push(`scan #${st.scan_id}`);
   if (st.task) parts.push(st.task);
-  if (st.earfcn) parts.push(`EARFCN ${st.earfcn}`);
+  if (st.earfcn) parts.push(`${/^5G/.test(st.task || "") ? "NR-ARFCN" : "EARFCN"} ${st.earfcn}`);
   if (st.ppm != null) parts.push(`${st.ppm} ppm`);
   if (!st.running && st.exit_code != null) parts.push(`last exit ${st.exit_code}`);
   $("#activity").textContent = parts.join(" · ");

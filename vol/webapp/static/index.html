@@ -39,6 +39,7 @@
             <option value="cell_search">cell_search</option>
             <option value="list">EARFCN list</option>
             <option value="gsm">2G only (GSM 900/1800)</option>
+            <option value="nr">5G only (NR, bladeRF)</option>
           </select>
         </label>
         <label class="for-band">Band
@@ -99,6 +100,7 @@
         </div>
         <label class="check for-lte"><input name="recursive" type="checkbox"> Follow SIB5 neighbours</label>
         <label class="check for-lte" title="after LTE: wide captures of GSM-900 and DCS-1800 (bladeRF or HackRF), ~30 s with a bladeRF"><input name="gsm" type="checkbox"> Also 2G (GSM 900/1800)</label>
+        <label class="check for-lte" title="after LTE (and 2G): known and learned 5G NR carriers with the bladeRF: SSB, MIB, SIB1 and SIB2-5, ~1 min"><input name="nr" type="checkbox"> Also 5G (NR, bladeRF)</label>
         <label class="check" title="start the same scan again as soon as it ends, e.g. while driving; each run is its own scan. Untick during a run to make it the last one"><input name="repeat" type="checkbox"> Repeat until Stop</label>
         <div class="buttons">
           <button type="submit" id="run">Run</button>
@@ -149,6 +151,9 @@
         <label>Scan
           <select id="scan-filter"><option value="">all</option></select>
         </label>
+        <label>Technology
+          <select id="tech-filter"><option value="">all</option><option value="5G">5G (NR)</option><option value="4G">4G (LTE)</option><option value="2G">2G (GSM)</option></select>
+        </label>
         <span id="count" class="muted"></span>
         <span class="table-actions">
           <button id="export-csv" type="button" title="the scan chosen in Scan, or all of them: every column, MIB/SIBs as JSON">Export CSV</button>
@@ -159,10 +164,10 @@
         <table id="readings">
           <thead>
             <tr>
-              <th data-sort="time">Time</th><th data-sort="band">Band</th><th data-sort="freq">Frequency</th>
-              <th data-sort="bw">BW</th><th data-sort="earfcn" title="EARFCN (LTE) or ARFCN (GSM)">(E)ARFCN</th><th data-sort="pci" title="PCI (LTE) or BSIC (GSM)">PCI/BSIC</th>
-              <th data-sort="cgi">CGI</th><th data-sort="plmns">PLMNs</th><th data-sort="tac" title="TAC (LTE) or LAC (GSM)">TAC/LAC</th>
-              <th data-sort="enb">eNB</th><th data-sort="cell">Cell</th><th data-sort="rsrp" title="LTE: RSRP; GSM: RSSI of the BCCH carrier (RxLev). dBm, not calibrated: compare LTE with LTE and GSM with GSM, of one SDR">RSRP / RSSI</th>
+              <th data-sort="time">Time</th><th data-sort="tech" title="2G (GSM), 4G (LTE) or 5G (NR)">Tech</th><th data-sort="band" title="LTE: B20; NR: n78; GSM: GSM900 / DCS1800">Band</th><th data-sort="freq">Frequency</th>
+              <th data-sort="bw">BW</th><th data-sort="earfcn" title="EARFCN (LTE), ARFCN (GSM) or NR-ARFCN of the SSB (NR)">(E)ARFCN</th><th data-sort="pci" title="PCI (LTE, NR) or BSIC (GSM)">PCI/BSIC</th>
+              <th data-sort="cgi">CGI</th><th data-sort="plmns">PLMNs</th><th data-sort="tac" title="TAC (LTE, NR) or LAC (GSM)">TAC/LAC</th>
+              <th data-sort="enb" title="eNB ID (LTE) or gNB ID (NR)">eNB/gNB</th><th data-sort="cell">Cell</th><th data-sort="rsrp" title="LTE: RSRP; GSM: RSSI of the BCCH carrier (RxLev). dBm, not calibrated: compare LTE with LTE and GSM with GSM, of one SDR">RSRP / RSSI</th>
               <th data-sort="sibs">SIBs / SIs</th><th data-sort="location">Location</th>
             </tr>
           </thead>

@@ -316,5 +316,52 @@ cannot be tested end-to-end without it.
        with CGI. numpy path kept (LTE_GSM_NUMPY=1). Remaining cost: FCCH
        look-ahead ~1 s per capture, opening the bladeRF ~2 s. Next ideas: SI2
        range formats (DCS neighbour lists).
+    e. **5G NR with the bladeRF** (agreed 2026-12-21, NOT started; the user wants
+       to start the day after, 2026-12-22). Chosen scope "C": SSB search + MIB,
+       SIB1 (PLMN, TAC, NCI) and SIB2/3/4/5, i.e. what the Securcube "5G-SIB"
+       survey shows. Build it in phases, each with a test checklist in the README
+       for the user to run in the VM (no bladeRF in the cloud session): 1) SSB +
+       PCI + RSRP + real MIB (SFN, CORESET0, SearchSpace0); 2) SIB1 (PDCCH-NR +
+       PDSCH-NR with SI-RNTI, the risky part); 3) SI messages (SIB2-5).
+       The pinned srsRAN_4G (ec29b0c1, 2024-01-31) already has the NR blocks:
+       lib/src/phy/sync/ssb.c, phch/pbch_nr.c, pdcch_nr.c, pdsch_nr.c,
+       ch_estimation/dmrs_pdcch.c + dmrs_sch.c, and asn1/rrc_nr.cc (SIB1/SI
+       decoders). Extend `worker/sib_decoder/` (new NR path next to the LTE one);
+       output JSON like the LTE "Content:" lines so readings_db stays.
+       Confirmed by the user on 2026-12-21 (start on 2026-12-22, phase 1 first,
+       no need to ask again): search a known
+       list of NR-ARFCN first (like -K; seeds from the Securcube CSV: 641376
+       3620.64 MHz and 648480 3727.20 MHz, 637632 3564.48 MHz, all n78; SIB4/5 of
+       decoded cells add more), full GSCN raster sweep later; bands n78 first,
+       then n28, n1 last (only 222 readings in the CSV). Readings: rat='NR',
+       NCI in cell_id, gNB = NCI >> 12. n78 at 30.72 MSPS: the SSB (7.2 MHz at
+       30 kHz SCS) fits; CORESET0 can be up to ~35 MHz, check against the capture
+       rate. HackRF cannot do this (bandwidth), bladeRF only.
+       Context: 2026-12-21 the user got a Securcube "BTS Tracker Car" (SIM-less
+       scanning modems, one SIM for uplink only; ~7 modems = 6 survey types 2G/3G/
+       4G/4G-SIB/5G/5G-SIB + uplink; WiFi/BLE on a separate module; 15 s full
+       scan; modem brand/model still unknown). Its server exports CSV and shows
+       decoded MIB/SIB JSON per cell (4G MIB is synthetic: only PCI/EARFCN/
+       bandwidth; 5G MIB is real). Pending: when the bladeRF + VM are available,
+       compare a Securcube CSV with a CellCensus run at the same place and time,
+       cell by cell (CGI, SIBs, count). Do not commit their CSV (location data).
+    **Phase 2 (SIB1) done 2026-12-22** (README 64): `worker/sib_decoder/nr_sib1.h`
+    (own OFDM demod + phase compensation, CORESET0 tables 13-1/13-4, SS0 table 13-11,
+    DCI 1_0 SI-RNTI, PDSCH, rrc_nr ASN.1), `nr_ssb_scan -1`, `nr_scan.py --sib1` (one
+    capture per SSB), `worker/pdcch_start_symbol.patch`. Validated in the cloud at
+    15 kHz on srsRAN's real-SIB1 capture (`nr_sib1_selftest`); 30 kHz (n78) NOT yet
+    validated on air. Next: on-air test in the VM via the VM session (checklist in
+    README 64), then phase 3 (SI messages SIB2-5).
+    **Phase 3 (SIB2-5) written 2026-12-22** (README 64): `nr_ssb_scan -2` / `nr_scan.py --si`
+    (`--si-secs` 1.3): second pass over the capture with the SIB1 geometry, every SS0
+    occasion, DCIs with sii=1 -> `systemInformation` -> sib2..sib9 columns. Only
+    **works on air** (2026-12-22: every cell with SIB1 gets every announced SIB2-5, whole list
+    `--si` ~62 s; 154570 needed the PDCCH DMRS correlation threshold 0.2 for its wide AL8). Needs
+    patches si_time_ra_0a (TDRA row 2), pdcch_crc_residual (diagnostic) and the DMRS reference fix
+    (CRB0 for type 0A SI, in nr_sib1.h). Not done: web app display of NR (tech badge, README decision
+    to come), SI search spaces in a CORESET other than 0, SI periods > 1.3 s capture.
+    **Web app tech badge done 2026-12-22** (README 65): Tech column 5G/4G/2G badge, B20/n78/GSM900 band
+    notation, Technology filter, default sort tech first (5G first). **Web app NR scans** written 2026-12-22 (README 66: mode "5G only" + "Also 5G",
+    known + learned list, `nr_scan.py --si`), tested in the VM 2026-12-22 (5G only 65 s; preset + 2G + 5G 183 s); BW column for NR from the SIB1 carrierBandwidth (old readings back-filled on DB open; not yet seen on air).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

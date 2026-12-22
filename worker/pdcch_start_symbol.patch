@@ -1,0 +1,35 @@
+diff --git a/lib/include/srsran/phy/common/phy_common_nr.h b/lib/include/srsran/phy/common/phy_common_nr.h
+index bb01b8b..79a12b4 100644
+--- a/lib/include/srsran/phy/common/phy_common_nr.h
++++ b/lib/include/srsran/phy/common/phy_common_nr.h
+@@ -448,6 +448,8 @@ typedef struct SRSRAN_API {
+   uint32_t                              shift_index;
+   uint32_t offset_rb; ///< Integer offset in resource blocks from the pointA (lowest subcarrier of resource grid) to the
+                       ///< lowest resource block of the CORESET region (used by CORESET Zero only)
++  uint32_t start_symbol; ///< First OFDM symbol of the CORESET in the slot, only used to initialise the DMRS (CORESET
++                         ///< Zero search space sets may start at symbol 1, 2 or N_symb); the caller moves the symbols
+ 
+   /** Missing TCI parameters */
+ } srsran_coreset_t;
+diff --git a/lib/src/phy/ch_estimation/dmrs_pdcch.c b/lib/src/phy/ch_estimation/dmrs_pdcch.c
+index 1c87fb0..9fdc4de 100644
+--- a/lib/src/phy/ch_estimation/dmrs_pdcch.c
++++ b/lib/src/phy/ch_estimation/dmrs_pdcch.c
+@@ -158,7 +158,7 @@ int srsran_dmrs_pdcch_put(const srsran_carrier_nr_t*   carrier,
+ 
+   for (uint32_t l = 0; l < coreset->duration; l++) {
+     // Get Cin
+-    uint32_t cinit = dmrs_pdcch_get_cinit(slot_idx, l, n_id);
++    uint32_t cinit = dmrs_pdcch_get_cinit(slot_idx, coreset->start_symbol + l, n_id);
+ 
+     DMRS_PDCCH_INFO_TX("n=%d; l=%d; cinit=%08x", slot_idx, l, cinit);
+ 
+@@ -354,7 +354,7 @@ int srsran_dmrs_pdcch_estimate(srsran_dmrs_pdcch_estimator_t* q,
+   // Extract pilots
+   for (uint32_t l = 0; l < q->coreset.duration; l++) {
+     // Calculate PRN sequence initial state
+-    uint32_t cinit = dmrs_pdcch_get_cinit(slot_idx, l, n_id);
++    uint32_t cinit = dmrs_pdcch_get_cinit(slot_idx, q->coreset.start_symbol + l, n_id);
+ 
+     // Extract pilots least square estimates
+     srsran_dmrs_pdcch_extract(q, cinit, &sf_symbols[l * q->carrier.nof_prb * SRSRAN_NRE], q->lse[l]);

@@ -106,6 +106,47 @@ def _backfill_gsm_rssi(conn):
             conn.execute("UPDATE readings SET rsrp = ? WHERE id = ?", (gsm_rssi(level, gain), rid))
 
 
+# TS 38.101-1 table 5.3.2-1 (FR1): transmission bandwidth configuration N_RB per SCS (kHz) and
+# channel bandwidth (MHz); the carrierBandwidth of SIB1 is matched to it, else 12 * N_RB * SCS
+NR_NRB = {15: {5: 25, 10: 52, 15: 79, 20: 106, 25: 133, 30: 160, 40: 216, 50: 270},
+          30: {5: 11, 10: 24, 15: 38, 20: 51, 25: 65, 30: 78, 40: 106, 50: 133, 60: 162, 70: 189,
+               80: 217, 90: 245, 100: 273},
+          60: {10: 11, 15: 18, 20: 24, 25: 31, 30: 38, 40: 51, 50: 65, 60: 79, 70: 93, 80: 107,
+               90: 121, 100: 135}}
+
+
+def sib1_bandwidth_mhz(message):
+    """channel bandwidth (MHz) of the cell from SIB1 (downlink scs-SpecificCarrierList: the widest
+    carrier), or None"""
+    try:
+        m = message[0] if isinstance(message, list) else message
+        sib1 = m["BCCH-DL-SCH-Message"]["message"]["c1"]["systemInformationBlockType1"]
+        carriers = sib1["servingCellConfigCommon"]["downlinkConfigCommon"]["frequencyInfoDL"]["scs-SpecificCarrierList"]
+        best = None
+        for c in carriers:
+            scs = int(str(c["subcarrierSpacing"]).replace("kHz", ""))
+            n = int(c["carrierBandwidth"])
+            bw = next((b for b, r in NR_NRB.get(scs, {}).items() if r == n), None)
+            if bw is None:
+                bw = round(n * 12 * scs / 1000.0, 1)
+            best = bw if best is None else max(best, bw)
+        return best
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _backfill_nr_bandwidth(conn):
+    """NR readings saved before the bandwidth was read from the SIB1"""
+    for rid, sib1 in conn.execute("SELECT id, sib1 FROM readings WHERE rat = 'NR' AND bandwidth_mhz IS NULL "
+                                  "AND sib1 IS NOT NULL").fetchall():
+        try:
+            bw = sib1_bandwidth_mhz(json.loads(sib1))
+        except ValueError:
+            continue
+        if bw is not None:
+            conn.execute("UPDATE readings SET bandwidth_mhz = ? WHERE id = ?", (bw, rid))
+
+
 def connect(path):
     conn = sqlite3.connect(path, timeout=10)
     conn.executescript(SCHEMA)
@@ -114,6 +155,7 @@ def connect(path):
         if col not in cols:
             conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, typ))
     _backfill_gsm_rssi(conn)
+    _backfill_nr_bandwidth(conn)
     conn.execute("UPDATE readings SET bandwidth_mhz = ? WHERE rat = 'GSM' AND bandwidth_mhz IS NULL",
                  (GSM_BANDWIDTH_MHZ,))
     conn.commit()

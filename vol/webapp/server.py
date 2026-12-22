@@ -33,6 +33,8 @@ import readings_db  # noqa: E402
 STATIC = os.path.join(HERE, "static")
 SIB_SCAN = os.path.join(VOL, "sib-scan.sh")
 GSM_SCAN = os.path.join(VOL, "scripts", "gsm_scan.py")
+NR_SCAN = os.path.join(VOL, "scripts", "nr_scan.py")
+NR_LIST = os.path.join(VOL, "helpers", "earfcns", "nr_portugal.txt")
 READINGS_DB = os.path.join(VOL, "output", "readings.sqlite")
 CELLS_DB = os.path.join(VOL, "output", "cells.sqlite")
 # EARFCNs learned from readings (read, or advertised in SIB5): kept apart from the
@@ -211,6 +213,7 @@ SUMMARY_COLS = ("id, scan_id, time, updated, earfcn, band, dl_freq_mhz, pci, mcc
 
 def summarize(row):
     d = dict(row)
+    d["rat"] = d["rat"] or "LTE"  # NULL means LTE in the database
     d["sibs"] = [int(s[3:]) for s in readings_db.SIBS if d.pop("has_" + s)]
     # GSM: names of the system information messages decoded, not the whole JSON
     gsm = d.pop("gsm")
@@ -334,6 +337,8 @@ STATUS_RES = [
     (re.compile(r"^calibrating"), lambda m: {"task": "calibrating"}),
     (re.compile(r"^sweeping band"), lambda m: {"task": "sweeping"}),
     (re.compile(r"^checking EARFCNs"), lambda m: {"task": "checking EARFCNs"}),
+    (re.compile(r"^\[nr\] capture at"), lambda m: {"task": "5G capture"}),
+    (re.compile(r"^\[nr\] NR-ARFCN (\d+)"), lambda m: {"task": "5G", "earfcn": int(m.group(1))}),
     (re.compile(r"EARFCN (\d+) Freq\. .* looking for PSS"), lambda m: {"task": "cell_search", "earfcn": int(m.group(1))}),
 ]
 NOISE = re.compile(r"^\s*$|^\.+$|^(earfcn|start_earfcn|scanned earfcns|queue to scan earfcn)")
@@ -410,7 +415,10 @@ def run_steps(steps, ppm, env=None):
         if code == SDR_LOST:
             hub.add_log("[webapp] SDR lost: skipping the remaining steps")
             break
-        if band == "2G":
+        if band == "5G":
+            cmd = ["python3", "-u", NR_SCAN] + list(args)
+            hub.add_log("[webapp] nr_scan.py " + " ".join(args))
+        elif band == "2G":
             # gsm_scan.py: HackRF clock error from the LTE steps' calibration
             a = list(args)
             if "hackrf" in a and ppm and ppm != "auto":
@@ -485,6 +493,8 @@ def build_job(p):
     table = bands_table()
     if mode == "gsm":
         return [gsm_step(p)], ""
+    if mode == "nr":
+        return [nr_step(p)], ""
 
     band = str(p.get("band", "")).strip()
     if band in PRESETS and "earfcns_file" in PRESETS[band]:
@@ -574,6 +584,29 @@ def gsm_step(p):
     else:
         raise BadRequest("2G needs a bladeRF or a HackRF (wide captures)")
     return ("2G", ["--sdr", sdr, "-R", READINGS_DB, "-L", location.LOCATION_FILE])
+
+
+def nr_arfcns():
+    """NR-ARFCN of the SSBs to check: the known list (first word of each line) plus every one
+    that already gave a reading (learned), ascending"""
+    found = set()
+    with open(NR_LIST) as f:
+        for line in f:
+            word = (line.split("#", 1)[0].split() or [""])[0]
+            if word.isdigit():
+                found.add(int(word))
+    with db() as conn:
+        found.update(r[0] for r in conn.execute("SELECT DISTINCT earfcn FROM readings WHERE rat = 'NR'"))
+    return sorted(found)
+
+
+def nr_step(p):
+    """("5G", nr_scan.py args): SSB + MIB + SIB1 + SIB2-5 on the known and learned NR-ARFCNs.
+    bladeRF only (30.72 MSPS captures of the 3.3-3.8 GHz band are beyond a HackRF)"""
+    if p.get("device") != "bladeRF":
+        raise BadRequest("5G needs a bladeRF (the SSB and its CORESET need 30.72 MSPS)")
+    return ("5G", ["--si", "--arfcns", ",".join(map(str, nr_arfcns())),
+                   "-R", READINGS_DB, "-L", location.LOCATION_FILE])
 
 
 def seed_earfcns(filename):
@@ -678,7 +711,8 @@ def antenna_args(p):
         return []
     # RX1 + RX2 is 245 MB/s over the (virtual) USB: GSM captures lost samples and half of the
     # runs decoded no SI3 (A/B on 2026-10-07: 8 runs of 23-29 CGI with one antenna, erratic with two)
-    two = str(p.get("antennas", "1")) == "2" and not p.get("gsm") and p.get("mode") != "gsm"
+    two = (str(p.get("antennas", "1")) == "2" and not p.get("gsm") and not p.get("nr")
+           and p.get("mode") not in ("gsm", "nr"))
     return (["-P"] + (["-A", "2"] if two else [])
             + (["-r", "61.44e6"] if str(p.get("srate", "")) == "61.44" else []))
 
@@ -739,12 +773,17 @@ def start_scan(params):
     # 2G after LTE: a HackRF's clock error is known by then
     if params.get("gsm") and params.get("mode") != "gsm":
         steps = steps + [gsm_step(params)]
+    # 5G last: the bladeRF is already open and calibrated by then
+    if params.get("nr") and params.get("mode") != "nr":
+        steps = steps + [nr_step(params)]
     env = scan_env(params)
     with hub.lock:
         hub.log.clear()
     if (params.get("device") == "bladeRF" and str(params.get("antennas", "1")) == "2"
             and (params.get("gsm") or params.get("mode") == "gsm")):
         hub.add_log("[webapp] 2G with a bladeRF uses RX1 only: two antennas lose samples over the USB")
+    if (params.get("nr") or params.get("mode") == "nr") and str(params.get("srate", "")) == "61.44":
+        hub.add_log("[webapp] 5G needs the bladeRF at 30.72 MSPS: with 61.44 the 5G step will fail")
     hub.stop_requested = False
     hub.repeat = bool(params.get("repeat"))
     now = readings_db.now()

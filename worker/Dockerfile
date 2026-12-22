@@ -42,7 +42,7 @@ RUN git clone https://github.com/srsran/srsRAN_4G
 
 #COPY ./srsRAN_4G /srsRAN_4G
 
-COPY sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch /srsRAN_4G/
+COPY sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch pdcch_start_symbol.patch si_time_ra_0a.patch pdcch_crc_residual.patch /srsRAN_4G/
 
 WORKDIR /srsRAN_4G/
 
@@ -51,10 +51,13 @@ WORKDIR /srsRAN_4G/
 # (required for half-duplex SDRs like HackRF, which share one LO)
 # cell_search_ppm.patch: adds -p <ppm> frequency correction to cell_search
 # bladerf_rx.patch: bladeRF plugin reads RX continuously, without metadata
+# pdcch_start_symbol.patch: first OFDM symbol of a CORESET (needed for 5G SIB1 search spaces that start after symbol 0)
+# pdcch_crc_residual.patch: CRC residual of a PDCCH candidate (diagnostic: recovers the RNTI of a DCI)
+# si_time_ra_0a.patch: PDSCH time allocation of SI-RNTI in searchSpaceOtherSystemInformation (srsRAN: 'Row not implemented')
 RUN git checkout ec29b0c1ff79cebcbe66caa6d6b90778261c42b8 && \
-    git apply sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch && \
+    git apply sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch pdcch_start_symbol.patch si_time_ra_0a.patch pdcch_crc_residual.patch && \
     mkdir build && cd build && \
-    cmake -DUSE_LTE_RATES=ON ../ && make -j`nproc` cell_search srsue srsran_rf_blade && make install && \
+    cmake -DUSE_LTE_RATES=ON ../ && make -j`nproc` cell_search srsue srsran_rf_blade rrc_nr_asn1 && make install && \
     ldconfig
 
 RUN cp /srsRAN_4G/build/lib/examples/cell_search /usr/bin/
@@ -65,6 +68,16 @@ RUN g++ -O2 -std=c++14 -I/usr/local/include -I/srsRAN_4G/build/lib/include \
       /srsRAN_4G/sib_decoder/lte_sib_decoder.cc -o /usr/bin/lte_sib_decoder -L/usr/local/lib \
       -Wl,--start-group -lrrc_asn1 -lasn1_utils -lsrsran_phy -lsrsran_common -lsrslog -Wl,--end-group \
       -lsrsran_rf -lfftw3f -lmbedcrypto -lpthread -lm
+
+# nr_ssb_scan: 5G NR SSB search + MIB (+ SIB1 with -1) on a capture (vol/scripts/nr_scan.py); nr_sib1_selftest
+# checks the SIB1 decoder on srsRAN's own capture with a real SIB1 (README decision 64)
+COPY sib_decoder/nr_ssb_scan.cc sib_decoder/nr_sib1.h sib_decoder/nr_sib1_selftest.cc /srsRAN_4G/sib_decoder/
+RUN for p in nr_ssb_scan nr_sib1_selftest; do \
+      g++ -O2 -std=c++14 -I/usr/local/include -I/srsRAN_4G/build/lib/include \
+        /srsRAN_4G/sib_decoder/$p.cc -o /usr/bin/$p -L/usr/local/lib \
+        -Wl,--start-group -lrrc_nr_asn1 -lasn1_utils -lsrsran_phy -lsrsran_common -lsrslog -Wl,--end-group \
+        -lfftw3f -lmbedcrypto -lpthread -lm || exit 1; \
+    done
 
 # gsm_decoder: GSM BCCH decoder for wide captures (C++ port of vol/scripts/gsm_decode.py)
 COPY sib_decoder/gsm_decoder.cc /srsRAN_4G/sib_decoder/
