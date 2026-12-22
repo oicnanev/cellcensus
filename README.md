@@ -2082,6 +2082,18 @@ Changes in this fork, newest last, with the reason for each.
     before still arrives, 10/10 repeated runs; the 14 "up to 32 bits" lines remain (they appear when
     a carrier completes its SIBs, with no failure) and are harmless so far.
 
+73. **LTE decoder: radio failures during the SIB phase are reported** (2026-12-22). Decision 72
+    covered the PSS/SSS search only; a read that failed after the cell was found still ended as
+    `mib` or `sib1`, indistinguishable from a cell that simply never sent the rest. The status stays
+    (the decoded MIB/SIBs are kept and saved), but when the radio reads failed during the SIB phase of a
+    carrier that did not finish, the decoder prints `EARFCN n: N radio read(s) failed while decoding
+    the SIBs: the result is probably incomplete`. `sib-scan.sh` shows it in the log and counts it
+    with the other SDR error texts (`RX failed`...), but, as before, a carrier whose MIB was saved does not
+    count towards the "SDR stopped answering" stop. Needs an image rebuild; syntax-checked only.
+    Regression check of PR #8 on air (VM, 2 runs): no new lines, no ASN.1 failures; carriers
+    that gave only MIB in one run (6400, 3625) gave SIBs in the other (normal run-to-run
+    variation of the weak cells).
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

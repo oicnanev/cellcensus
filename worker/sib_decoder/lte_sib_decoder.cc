@@ -734,6 +734,7 @@ static const char* process_carrier(rx_t&         rx,
   srsran_pdsch_cfg_t     pdsch_cfg = {};
   combine_t              cb;
   const char*            status = "mib";
+  const int              rx_fail_sib0 = g_rx_fail; // radio read failures from here on belong to the SIB phase
   if (srsran_ue_sync_init_multi_decim(&ue_sync, cell.nof_prb, false, recv_cb, rx.nof_rx, &rx, 0) ||
       srsran_ue_sync_set_cell(&ue_sync, cell) || srsran_ue_mib_init(&ue_mib, sf_buf[0], cell.nof_prb) ||
       srsran_ue_mib_set_cell(&ue_mib, cell) || srsran_ue_dl_init(&ue_dl, sf_buf, cell.nof_prb, rx.nof_rx) ||
@@ -884,6 +885,11 @@ static const char* process_carrier(rx_t&         rx,
   status = st.done() ? "sibs" : st.have_sib1 ? "sib1" : "mib";
   printf("EARFCN %d: %s, %zu of %zu SI SIBs (%.1f s)\n", earfcn, status, st.received.size(), st.expected.size(),
          rx_clock(rx) - t0);
+  if (strcmp(status, "sibs") != 0 && g_rx_fail != rx_fail_sib0) {
+    // the cell was found, so this stays mib/sib1 (what was decoded is kept), but it may be partly the radio's fault
+    printf("EARFCN %d: %d radio read(s) failed while decoding the SIBs: the result is probably incomplete\n", earfcn,
+           g_rx_fail - rx_fail_sib0);
+  }
   if (args.verbose) {
     printf("  subframes %u, not synced %u, no SFN %u (resets %u), SI-RNTI DCIs %u, CRC ok %u\n", n_sf, n_nosync,
            n_nosfn, n_reset, n_dci, n_crc);
