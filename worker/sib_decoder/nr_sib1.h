@@ -58,6 +58,7 @@ struct In {
   double      frame_start = 0;        // sample index of the start of the frame that carries the SSB
   uint32_t    sfn = 0;                // SFN of that frame
   double      cfo_hz = 0;
+  double      rot_hz = 0;             // digital rotation already applied to the capture (all frequencies here are true - rot_hz)
   int         force_slot = -1;        // self-test: only this slot of the frame, first symbol 0
   double      force_k_unit_hz = 0;    // self-test: use this unit for k_SSB instead of trying 15 kHz and scs_c
   bool        verbose = false;
@@ -184,7 +185,7 @@ inline bool Decoder::demod_slot(int64_t s0, uint32_t slot_in_sf, double f0)
     }
     fftwf_execute(plan_);
     // symbol phase compensation (TS 38.211 5.4): the carrier phase restarts at every symbol body
-    const double cyc_c = std::fmod(f0 * (double)(body - s0) / in_.fs, 1.0);
+    const double cyc_c = std::fmod((f0 + in_.rot_hz) * (double)(body - s0) / in_.fs, 1.0); // true carrier frequency
     const double ac    = 2.0 * M_PI * cyc_c;
     const float  norm  = 1.0f / std::sqrt((float)sz_);
     cf_t*        o     = grid_ + (size_t)l * stride;
@@ -316,6 +317,9 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
     if (srsran_ra_dl_dci_to_grant_nr(&carrier, &slot, &hl, &dci, &cfg, &cfg.grant) < SRSRAN_SUCCESS) {
       continue;
     }
+    // srsRAN takes the grant's S/L from hl.typeA_pos but never copies it to the DMRS config: without this a
+    // 'pos3' cell (DMRS at symbol 3, PDSCH from symbol 3) gets its DMRS at symbol 2 and the RE counts disagree
+    cfg.dmrs.typeA_pos = hl.typeA_pos;
     srsran_softbuffer_rx_reset(&sb_);
     cfg.grant.tb[0].softbuffer.rx = &sb_;
     srsran_pdsch_res_nr_t res     = {};

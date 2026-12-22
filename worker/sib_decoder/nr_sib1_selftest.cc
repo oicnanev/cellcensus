@@ -16,7 +16,7 @@ int main(int argc, char** argv)
   in.force_slot  = 0;
   in.verbose     = true;
   int o;
-  while ((o = getopt(argc, argv, "i:r:c:s:p:C:k:S:n:u:t:")) != -1) {
+  while ((o = getopt(argc, argv, "i:r:c:s:p:C:k:S:n:u:t:3")) != -1) {
     switch (o) {
       case 'i': file = optarg; break;
       case 'r': in.fs = atof(optarg); break;
@@ -29,6 +29,7 @@ int main(int argc, char** argv)
       case 'n': in.force_slot = atoi(optarg); break;
       case 'u': in.force_k_unit_hz = atof(optarg); break;
       case 't': in.scs_c_khz = in.scs_ssb_khz = atoi(optarg); break;
+      case '3': in.typeA_pos3 = true; break;
       default: return 1;
     }
   }

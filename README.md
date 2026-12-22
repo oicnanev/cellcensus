@@ -1734,6 +1734,19 @@ Changes in this fork, newest last, with the reason for each.
     30 kHz and the symbol offsets of the SS0 rows with first symbol > 0 only
     follow from the spec. The first on-air n78 run decides.
 
+    **First on-air run (2026-12-22, 5 cells, SIB1 0 of 5) and two bugs it showed.**
+    The PDCCH search found DCIs on the two n78 and the n1 cell (so the 30 kHz
+    CORESET0 table, the SS0 slots/first symbol and the frame timing are right),
+    but the PDSCH failed with `Inconsistent number of RE` (srsRAN never copies the
+    MIB's `typeA_pos` into the DMRS config: a `pos3` cell has its PDSCH from
+    symbol 3 and the DMRS was still put at symbol 2; fixed in `nr_sib1.h`,
+    reproduced offline by forcing pos3 on the test capture). Second: for SSBs off
+    the subcarrier grid (n28, 50 kHz raster) `nr_ssb_scan` rotated the capture and
+    changed the SSB frequency instead of the centre, which biased srsRAN's
+    measured CFO by the rotation (+4 kHz seen) and its NR phase compensation: now
+    the capture centre moves by the residual and the SSB keeps its true frequency.
+    n28 saturated at gain 50 (2.8 % and 12.8 % clipped samples): 15 is the default.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

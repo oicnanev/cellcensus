@@ -197,7 +197,9 @@ int main(int argc, char** argv)
           ph /= std::sqrt(__real__ ph * __real__ ph + __imag__ ph * __imag__ ph); // keep the phasor on the unit circle
         }
       }
-      a.ssb_freq = a.center + std::round(offset / scs) * scs;
+      // content at f now sits at f - centre - residual: the capture is centred on centre + residual. Keep the true
+      // SSB frequency and move the centre (srsRAN's NR phase compensation uses both, a wrong one biases the CFO)
+      a.center += residual;
     }
   }
 
