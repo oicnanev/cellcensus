@@ -1957,8 +1957,9 @@ Changes in this fork, newest last, with the reason for each.
     (`servingCellConfigCommon.downlinkConfigCommon.frequencyInfoDL.scs-SpecificCarrierList`, the
     widest `carrierBandwidth`), matched to the FR1 channel bandwidths of TS 38.101-1 table
     5.3.2-1 (e.g. 273 PRB at 30 kHz = 100 MHz, 52 PRB at 15 kHz = 10 MHz; an off-table value
-    falls back to 12 x PRB x SCS). Only readings with a decoded SIB1 get it, and old readings are
-    not back-filled (rescan). Tested on srsRAN's real SIB1 vector (52 PRB, 15 kHz -> 10 MHz).
+    falls back to 12 x PRB x SCS). Only readings with a decoded SIB1 get it; old NR readings are back-filled from their
+    stored SIB1 when the database is opened (`readings_db.connect`), so no rescan is needed.
+    The helper lives in `readings_db.py`. Tested on srsRAN's real SIB1 vector (52 PRB, 15 kHz -> 10 MHz).
     **Original test steps**: restart the service, pick "5G only", Run: the readings table must
     fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
     Portugal preset and check that LTE, 2G and 5G steps run in order.
