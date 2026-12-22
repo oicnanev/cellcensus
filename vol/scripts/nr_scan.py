@@ -381,6 +381,9 @@ def main():
                                                               "rf256 and longer need more, and memory: ~0.25 GB per second)")
     p.add_argument("--long-secs", type=float, default=5.6, help="longest capture of the extra pass for a cell whose SI messages "
                                                                 "have periods longer than --si-secs (default 5.6 s: rf512 = 5.12 s)")
+    p.add_argument("--long-min", type=float, default=0.0, help="shortest long recapture in seconds (default 0; e.g. 5 "
+                                                               "to test the ~5 s capture with --si-secs 0.4 on a cell that "
+                                                               "misses SIBs)")
     p.add_argument("--no-long", action="store_true", help="no extra long capture for SIBs that did not fit in --si-secs")
     p.add_argument("--no-neighbours", action="store_true", help="do not check the carriers that the SIB4 of the decoded "
                                                                 "cells advertise (default: further rounds check them)")
@@ -488,7 +491,7 @@ def main():
                     # (one SI window per period, so the capture must span a whole period plus margin)
                     if a.si and not a.no_long and longest:
                         redo.append((centre, gain, arfcn, saved,
-                                     min(max(longest * 0.01 + 0.3, 2 * a.secs), a.long_secs)))
+                                     min(max(longest * 0.01 + 0.3, 2 * a.secs, a.long_min), a.long_secs)))
                 if a.keep:
                     os.makedirs(a.keep, exist_ok=True)
                     shutil.copy(files[i], os.path.join(a.keep, "nr.%s.%d.%.3fMHz.30.72MSPS.sc16" % (
