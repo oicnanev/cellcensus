@@ -86,6 +86,11 @@ struct SiSs {               // searchSpaceOtherSystemInformation (common, CORESE
   uint32_t coreset = 0;
 };
 
+struct TimeRa {             // one pdsch-TimeDomainAllocationList entry of the SIB1
+  uint32_t sliv = 0, k0 = 0;
+  bool     typeB = false;
+};
+
 struct Out {
   bool        ok = false;
   std::string why;
@@ -97,6 +102,7 @@ struct Out {
   std::vector<SiSched> si_sched;     // from the SIB1
   uint32_t             si_win_slots = 0;
   SiSs                 si_ss;
+  std::vector<TimeRa>  pdsch_ra; // pdsch-ConfigCommon of the SIB1 (used for SI messages in a non-zero search space)
   int                  si_ss_id = 0; // searchSpaceOtherSystemInformation (only 0 = the SS0 occasions is implemented)
   std::vector<SiMsg>   si;
   uint32_t             si_tries = 0;
@@ -164,6 +170,7 @@ private:
   bool                    sb_ok_ = false;
   cf_t*                   saved_sf_ = nullptr;
   uint32_t sz_ = 0, N_ = 0, nrb_ = 0, r0_ = 2, sfn_dbg_ = 0;
+  std::vector<TimeRa> pdsch_ra_;
   bool     use_si_ss_ = false; // SI DCIs come from searchSpaceOtherSystemInformation != 0
   uint8_t  si_ss_cand_[5] = {};
   bool     si_stage_ = false; // second pass (SI messages) after SIB1 is known
@@ -310,6 +317,18 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
     const auto& pc = sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdcch_cfg_common;
     if (pc.type() == asn1::setup_release_opts::setup && pc.setup().search_space_other_sys_info_present) {
       out.si_ss_id = pc.setup().search_space_other_sys_info;
+      const auto& pdc = sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdsch_cfg_common;
+      if (sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdsch_cfg_common_present &&
+          pdc.type() == asn1::setup_release_opts::setup) {
+        const auto& tl = pdc.setup().pdsch_time_domain_alloc_list;
+        for (uint32_t i = 0; i < tl.size() && i < SRSRAN_MAX_NOF_TIME_RA; i++) {
+          TimeRa t;
+          t.sliv  = tl[i].start_symbol_and_len;
+          t.k0    = tl[i].k0_present ? tl[i].k0 : 0;
+          t.typeB = tl[i].map_type == asn1::rrc_nr::pdsch_time_domain_res_alloc_s::map_type_opts::type_b;
+          out.pdsch_ra.push_back(t);
+        }
+      }
       const auto& list = pc.setup().common_search_space_list;
       for (uint32_t i = 0; i < list.size() && out.si_ss_id != 0; i++) {
         const auto& ss = list[i];
@@ -448,7 +467,8 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
     ss.nof_formats                 = 2;
     static const uint32_t want[5]  = {0, 0, 4, 2, 1}; // TS 38.213 Table 10.1-1, Type0-PDCCH: AL 4/8/16 -> 4/2/1
     for (uint32_t L = 0; L < SRSRAN_SEARCH_SPACE_NOF_AGGREGATION_LEVELS_NR; L++) {
-      const int w = si_stage_ && use_si_ss_ ? (int)si_ss_cand_[L] : (int)want[L];
+      // SI stage: the configured candidates and, in case one is mis-read or mis-placed, up to 2 of every level
+      const int w = si_stage_ && use_si_ss_ ? std::max<int>(si_ss_cand_[L], L < 1 ? 0 : 2) : (int)want[L];
       ss.nof_candidates[L] = std::min(w, (int)srsran_pdcch_nr_max_candidates_coreset(&c, L));
     }
     srsran_dci_cfg_nr_t dci_cfg = {};
@@ -498,6 +518,14 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
 
     srsran_sch_hl_cfg_nr_t hl = {};
     hl.typeA_pos              = in_.typeA_pos3 ? srsran_dmrs_sch_typeA_pos_3 : srsran_dmrs_sch_typeA_pos_2;
+    if (si_stage_ && use_si_ss_) { // SI-RNTI in a type 0A search space: TS 38.214 Table 5.1.2.1.1-1 row 2
+      hl.nof_common_time_ra = std::min<uint32_t>((uint32_t)pdsch_ra_.size(), SRSRAN_MAX_NOF_TIME_RA);
+      for (uint32_t i = 0; i < hl.nof_common_time_ra; i++) {
+        hl.common_time_ra[i].sliv         = pdsch_ra_[i].sliv;
+        hl.common_time_ra[i].k            = pdsch_ra_[i].k0;
+        hl.common_time_ra[i].mapping_type = pdsch_ra_[i].typeB ? srsran_sch_mapping_type_B : srsran_sch_mapping_type_A;
+      }
+    }
     srsran_sch_cfg_nr_t cfg   = {};
     if (srsran_ra_dl_dci_to_grant_nr(&carrier, &slot, &hl, &dci, &cfg, &cfg.grant) < SRSRAN_SUCCESS) {
       continue;
@@ -575,6 +603,7 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
   const SiSs&  sss    = out.si_ss;
   if (out.si_ss_id != 0 && sss.valid && !in_.si_test) {
     use_si_ss_ = true;
+    pdsch_ra_  = out.pdsch_ra;
     for (int i = 0; i < 5; i++) si_ss_cand_[i] = sss.cand[i];
   }
   const double drift = in_.centre_hz > 0 ? in_.cfo_hz / in_.centre_hz : 0.0;

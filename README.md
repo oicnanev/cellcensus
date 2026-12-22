@@ -1820,6 +1820,19 @@ Changes in this fork, newest last, with the reason for each.
     vector has such a search space (period 1, symbol 0, one AL4 candidate): parsed
     correctly in the cloud, but it carries no SI message to decode.
 
+    **Second phase 3 on-air analysis (saved captures, 2 cells):** with the right
+    search space one cell now gets its SI DCIs (SI-RNTI, type 0A, slot 7, every 32
+    frames) but srsRAN stops at `Row not implemented`: TS 38.214 Table
+    5.1.2.1.1-1 row 2 (SI-RNTI, type 0A) is not in the pinned srsRAN. New
+    `worker/si_time_ra_0a.patch` (fifth patch, in the Dockerfile) uses the
+    `pdsch-TimeDomainAllocationList` of the SIB1's pdsch-ConfigCommon, which the
+    decoder now reads (SLIV, k0, mapping type), or Default A if the SIB1 has none.
+    The other cell shows PDCCH energy in the SI window (first frame, slot 5,
+    symbol 0, DMRS correlation only 0.3-0.4) that does not decode with the one
+    configured AL8 candidate: the SI pass now also tries up to 2 candidates at
+    every level >= 2 (the CRC is RNTI-masked, so extra candidates do not give false
+    messages).
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

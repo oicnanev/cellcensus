@@ -1,0 +1,19 @@
+diff --git a/lib/src/phy/phch/ra_dl_nr.c b/lib/src/phy/phch/ra_dl_nr.c
+index 675fbe3..4d9f421 100644
+--- a/lib/src/phy/phch/ra_dl_nr.c
++++ b/lib/src/phy/phch/ra_dl_nr.c
+@@ -152,8 +152,12 @@ int srsran_ra_dl_nr_time(const srsran_sch_hl_cfg_nr_t*    cfg,
+     // Note: Only Default A is supported, which corresponds SS/PBCH block and coreset mux pattern 1
+     srsran_ra_dl_nr_time_default_A(m, cfg->typeA_pos, grant);
+   } else if (rnti_type == srsran_rnti_type_si && ss_type == srsran_search_space_type_common_0A) {
+-    // Row 2
+-    ERROR("Row not implemented");
++    // Row 2: pdsch-TimeDomainAllocationList of pdsch-ConfigCommon (SIB1) if present, else Default A
++    if (cfg->nof_common_time_ra > 0) {
++      ra_dl_nr_time_hl(&cfg->common_time_ra[m], grant);
++    } else {
++      srsran_ra_dl_nr_time_default_A(m, cfg->typeA_pos, grant);
++    }
+   } else if ((rnti_type == srsran_rnti_type_ra || rnti_type == srsran_rnti_type_tc) &&
+              ss_type == srsran_search_space_type_common_1) {
+     // Row 3
