@@ -1874,6 +1874,16 @@ Changes in this fork, newest last, with the reason for each.
     The SIB1 line of `nr_scan.py` shows the SIB1 geometry again (it used to show
     the last SI message's).
 
+    **154570 (n28), 3rd analysis:** the AL2/AL4 candidates decode to the same
+    garbage in different windows (so the transmitted content is fixed, as SI is),
+    no RNTI is recognisable, and the one configured AL8 candidate shows DMRS
+    correlation 0.35-0.41 and is never decoded: srsRAN skips candidates below
+    `pdcch_dmrs_corr_thr` 0.5. Hypothesis: one AL8 DCI whose correlation over the
+    8 CCEs drops (precoder changing between halves) while each half reaches 0.9.
+    The SI pass now lowers the threshold to 0.2 (the 24-bit CRC rejects false
+    candidates). Full list on air with `--si` after the CRC-residual patch: 64.7 s,
+    no regressions. Untested for 154570.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

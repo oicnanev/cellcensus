@@ -632,6 +632,7 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
                             uint32_t parity)
 {
   si_stage_ = true;
+  ue_.pdcch_dmrs_corr_thr = 0.2f; // srsRAN skips candidates below 0.5; a wide AL8 over a changing precoder correlates at ~0.4 (CRC filters)
   const std::string geometry_sib1 = out.geometry;
   const uint32_t sfn_sib1 = out.sfn, slot_sib1 = out.slot, sym_sib1 = out.first_sym;
   want_sii_ = in_.si_test ? 0 : 1;
