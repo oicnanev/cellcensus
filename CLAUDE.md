@@ -67,6 +67,12 @@ cannot be tested end-to-end without it.
   and design decisions" + affected usage docs), in the same commit. README is
   in English and lists per-distro install commands. Talk to the user in PT-PT.
 
+- **Pull requests**: only open one when the user asks. Once a PR I opened at the user's request
+  is open, merge it into `main` straight away (merge commit, `gh api PUT .../pulls/N/merge`
+  with `merge_method=merge`) without asking again: standing instruction from the user
+  (2026-12-22). Report the merge commit afterwards. Never merge a PR I did not open, and
+  never merge one with a failing required check or conflicts.
+
 - Python 3 scripts, plain stdlib (`sqlite3`, `json`), no package structure;
   exception: `lte_pss.py` and its users need numpy (in the image).
 - Bash for orchestration.
@@ -378,5 +384,7 @@ cannot be tested end-to-end without it.
     reads failed during the search (sib-scan counts it as an SDR error); image rebuild needed, not run yet.
     **2026-12-22 (README 73)**: PR #8 checked on air (no regression); radio read failures in the SIB phase are now printed by
     `lte_sib_decoder` (status unchanged) and counted by sib-scan; image rebuild needed, not run yet.
+    **2026-12-22 (README 74-75)**: `worker/asn1_ext_skip.patch` (the "32 bits" lines = srsRAN skipped unknown extension content over
+    32 bits without advancing; unit-tested, NR regression unchanged; image rebuild needed); `nr_scan.py --long-min` to test the ~5 s recapture.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

@@ -1,0 +1,19 @@
+diff --git a/lib/src/asn1/asn1_utils.cc b/lib/src/asn1/asn1_utils.cc
+index c02d16a..459bd13 100644
+--- a/lib/src/asn1/asn1_utils.cc
++++ b/lib/src/asn1/asn1_utils.cc
+@@ -1463,8 +1463,12 @@ varlength_field_unpack_guard::varlength_field_unpack_guard(cbit_ref& bref, bool
+ 
+ varlength_field_unpack_guard::~varlength_field_unpack_guard()
+ {
+-  uint32_t pad;
+-  bref_tracker->unpack(pad, len * 8 - bref_tracker->distance(bref0));
++  // skip what the known fields of this extension did not use (fields added by later releases). unpack() into
++  // a uint32_t gave up on more than 32 bits ("only supports unpacking up to 32 bits") and skipped nothing.
++  int32_t pad = (int32_t)len * 8 - bref_tracker->distance(bref0);
++  if (pad > 0) {
++    bref_tracker->advance_bits((uint32_t)pad);
++  }
+ }
+ 
+ /*******************

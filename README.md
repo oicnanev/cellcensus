@@ -2094,6 +2094,34 @@ Changes in this fork, newest last, with the reason for each.
     that gave only MIB in one run (6400, 3625) gave SIBs in the other (normal run-to-run
     variation of the weak cells).
 
+74. **ASN.1: unknown extension content over 32 bits is skipped** (2026-12-22). The "This method
+    only supports unpacking up to 32 bits" lines that `lte_sib_decoder` printed when a carrier
+    completed its SIBs (14 in one run, no failure around them) come from srsRAN's
+    `varlength_field_unpack_guard`: an ASN.1 extension is length-prefixed, and when it carries more than
+    the fields the pinned srsRAN knows (content from newer releases) the destructor skipped the rest by
+    unpacking it into a `uint32_t`, which gives up (and logs) above 32 bits and skips nothing. A
+    unit test (marker byte after a 10-byte extension with 1 known byte) reads the extension's own bytes
+    instead of the marker with the old code. So the next item in the same message was parsed from the
+    wrong place; for a SIB2 whose extension is the last field of its SI message it did no harm, but
+    it could damage a SIB3 sharing the message. `worker/asn1_ext_skip.patch` skips the whole padding
+    with `advance_bits` (identical below 33 bits, so nothing changes for the cases that worked); it also
+    applies to the NR decoders (same library). Regression in the cloud: NR SIB1 and SI vector
+    unchanged (SIB1 ok, same TAC/NCI/PCI, 1 SI message). Needs `docker compose build`; after it the "32 bits"
+    lines should be gone and some SIBs that had odd values (a SIB3 behind a long SIB2 extension) may
+    now decode differently: compare a run before/after if in doubt.
+    **On air (VM, 3 runs of 10 carriers)**: 0 "32 bits" lines (14 before), 0 "Decoding failure", 0 "did not
+    unpack"; SIB content equal to the previous run except two fields that changed in the network
+    (a SIB1 value tag, one PUCCH value in a SIB2), none at their minimum; times 51/67/43 s.
+75. `nr_scan.py --long-min SECS` (2026-12-22): shortest duration of the long recapture of decision 69
+    (default 0). To exercise the ~5 s capture on air without a cell that needs it: `--si-secs 0.4
+    --long-min 5 --arfcns <a cell that then misses SIBs>`; it also shows the time and the memory of such a
+    capture (~0.7 GB file + ~1.4 GB for the analysis).
+    **On air**: `--si-secs 0.4 --long-min 5` recorded 5.0 s, 22.3 s from "recording" to the result (25 s
+    with the analysis), the free memory fell from 13.9 to 10.4 GB (~3.5 GB), no errors; it added the missing SIB2
+    of a cell (its SIB5, announced, still did not come, at an SNR of about -12 dB). A full 5G list the same
+    evening: 3 cells in 116 s, weaker than earlier (5G uses RX1 only, LTE both RX1 and RX2: a loose RX1 antenna after reconnecting the bladeRF would
+    show up like this; to be checked).
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
