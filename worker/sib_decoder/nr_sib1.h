@@ -226,6 +226,11 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
   if (msg.msg.type() != asn1::rrc_nr::bcch_dl_sch_msg_type_c::types::c1 ||
       msg.msg.c1().type() != asn1::rrc_nr::bcch_dl_sch_msg_type_c::c1_c_::types::sib_type1) {
     out.why = "not_sib1";
+    if (in_.verbose) {
+      fprintf(stderr, "PDSCH CRC ok but not a SIB1 (%u bytes):", nbytes);
+      for (uint32_t i = 0; i < nbytes && i < 24; i++) fprintf(stderr, " %02x", payload[i]);
+      fprintf(stderr, "\n");
+    }
     return false;
   }
   asn1::json_writer jw;

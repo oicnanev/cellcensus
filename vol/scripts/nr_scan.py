@@ -153,8 +153,8 @@ class BladeRFCli:
                                      stderr=subprocess.DEVNULL)
 
     def wait(self, i):
-        deadline = time.time() + 20 + 2 * (self.n / RATE + 0.5) * (i + 1)
-        while time.time() < deadline:
+        deadline = time.monotonic() + 20 + 2 * (self.n / RATE + 0.5) * (i + 1)
+        while time.monotonic() < deadline:
             try:
                 if os.path.getsize(self.files[i]) == self.bytes:
                     return True
@@ -190,9 +190,9 @@ class DaemonRec:
 
     def _line(self, fd, timeout):
         import select
-        buf, end = b"", time.time() + timeout
+        buf, end = b"", time.monotonic() + timeout
         while not buf.endswith(b"\n"):
-            left = end - time.time()
+            left = end - time.monotonic()
             if left <= 0 or not select.select([fd], [], [], left)[0]:
                 return None
             ch = os.read(fd, 1)
@@ -325,7 +325,7 @@ def main():
     conn = readings_db.connect(a.readings_db)
     scan_id = readings_db.new_scan(conn, None, a.ppm or None, "nr_scan --arfcns %s" % ",".join(map(str, arfcns)))
     print("scan id: %d" % scan_id, flush=True)
-    t0, cells = time.time(), 0
+    t0, cells = time.monotonic(), 0
     try:
         rec.start()
         for i, (centre, g, ns) in enumerate(plan):
@@ -368,7 +368,7 @@ def main():
             except OSError:
                 pass
         readings_db.end_scan(conn, scan_id)
-    print("[nr] %d cells in %.0f s" % (cells, time.time() - t0), flush=True)
+    print("[nr] %d cells in %.0f s" % (cells, time.monotonic() - t0), flush=True)
     return 0
 
 

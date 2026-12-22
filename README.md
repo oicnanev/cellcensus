@@ -1768,6 +1768,14 @@ Changes in this fork, newest last, with the reason for each.
     `--sib1` captures 0.34 s (on air: 431070 SIB1 3 of 4, 641376 2 of 4 at that
     length, against 0 of 3 and 1 of 3 at 0.12 s).
 
+    **Third on-air run (0.34 s captures):** two full-list runs, 6 cells with MIB in
+    ~18 s each, SIB1 on 4 and 3 of them; every cell with decent signal (n28, n1 and
+    both n78) gave SIB1 at least once. The cells at SNR < 3 dB give no PDCCH at all.
+    One n78 capture had a DCI whose PDSCH passes the CRC but is not a SIB1
+    (`not_sib1`, rv=1): under investigation, `-v` now prints the payload bytes.
+    `nr_scan.py` uses `time.monotonic()` (chronyd stepped the VM clock by 553 s in
+    the middle of one run).
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).
