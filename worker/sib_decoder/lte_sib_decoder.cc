@@ -383,13 +383,29 @@ static double si_wait(const si_state_t& st, double cap_s)
   return std::min(cap_s, 3 * longest * 0.01 + 0.2);
 }
 
+// the carrier being decoded and how many unpack failures were already shown for it (see handle_dlsch)
+static int g_earfcn      = -1;
+static int g_unpack_fail = 0;
+
 // returns true if something new was decoded
 static bool handle_dlsch(FILE* f, si_state_t& st, uint8_t* payload, uint32_t nbytes)
 {
   asn1::rrc::bcch_dl_sch_msg_s msg;
   asn1::cbit_ref               bref(payload, nbytes);
-  if (msg.unpack(bref) != asn1::SRSASN_SUCCESS ||
-      msg.msg.type().value != asn1::rrc::bcch_dl_sch_msg_type_c::types_opts::c1) {
+  if (msg.unpack(bref) != asn1::SRSASN_SUCCESS) {
+    // the CRC passed but the ASN.1 did not unpack: srsRAN only prints "Decoding failure". Show the payload
+    // (the first 5 per carrier, 48 bytes each) to tell a message type it does not know from damage.
+    if (g_unpack_fail++ < 5) {
+      char hex[2 * 48 + 1];
+      uint32_t n = std::min<uint32_t>(nbytes, 48);
+      for (uint32_t i = 0; i < n; i++) {
+        snprintf(hex + 2 * i, 3, "%02x", payload[i]);
+      }
+      printf("EARFCN %d: BCCH-DL-SCH payload did not unpack (%u bytes): %s%s\n", g_earfcn, nbytes, hex, nbytes > n ? "..." : "");
+    }
+    return false;
+  }
+  if (msg.msg.type().value != asn1::rrc::bcch_dl_sch_msg_type_c::types_opts::c1) {
     return false;
   }
   auto& c1 = msg.msg.c1();
@@ -566,6 +582,10 @@ static const char* process_carrier(rx_t&         rx,
                                    int&          pci_lock, // PCI of the first acquisition (-1: none yet)
                                    double        capture_center = 0)
 {
+  if (earfcn != g_earfcn) {
+    g_earfcn      = earfcn;
+    g_unpack_fail = 0;
+  }
   double dl = srsran_band_fd(earfcn) * 1e6;
   if (dl <= 0) {
     return "error";
