@@ -368,5 +368,7 @@ cannot be tested end-to-end without it.
     (`vol/helpers/rsrp_offsets_nr.json`, empty). PR #1 merged into main on 2026-12-22.
     **2026-12-22 (README 68)**: LTE EARFCNs from the SIB5 of 5G cells are learned (update_learned, panel source "5G SIB5");
     cloud-tested only. PRs #1 and #2 merged into main.
+    **2026-12-22 (README 69)**: SIBs missing after the 1.3 s capture trigger a long recapture (`nr_scan.py`, up to 5.6 s,
+    `--no-long`/`--long-secs`), adding only missing SIBs; helpers cloud-tested, recording path NOT yet run on air.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

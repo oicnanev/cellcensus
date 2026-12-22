@@ -327,6 +327,39 @@ def save(conn, scan_id, res, loc):
                 if name in readings_db.SIBS and name not in fields:
                     fields[name] = json.dumps(body)
     readings_db.update_reading(conn, rid, **fields)
+    return rid
+
+
+def si_got(res):
+    """the SIBs (sib2, sib3...) whose SI messages were decoded"""
+    return {k for m in res.get("si", []) for it in m.get("items", []) for k in it}
+
+
+def si_missing(res):
+    """(announced SIBs not decoded, the longest SI period among the messages carrying them, in frames)"""
+    got = si_got(res)
+    miss, per = set(), 0
+    for sc in res.get("si_sched", []):
+        lost = {b for b in sc["sibs"] if b not in got}
+        if sc["broadcasting"] and lost:
+            miss |= lost
+            per = max(per, sc["periodicity_frames"])
+    return miss, per
+
+
+def fill_si(conn, rid, res):
+    """add the SIBs that a longer capture decoded to a saved reading (never overwrites a SIB it has);
+    returns the names added"""
+    row = conn.execute("SELECT %s FROM readings WHERE id = ?" % ", ".join(readings_db.SIBS), (rid,)).fetchone()
+    have = {k for k, v in zip(readings_db.SIBS, row) if v}
+    fields = {}
+    for msg in res.get("si", []):
+        for item in msg.get("items", []):
+            for name, body in item.items():
+                if name in readings_db.SIBS and name not in have and name not in fields:
+                    fields[name] = json.dumps(body)
+    readings_db.update_reading(conn, rid, **fields)
+    return sorted(fields)
 
 
 def main():
@@ -346,6 +379,9 @@ def main():
                                                      "their periods (--si-secs)")
     p.add_argument("--si-secs", type=float, default=1.3, help="capture length with --si (default 1.3 s: SI periods up to 128 frames; "
                                                               "rf256 and longer need more, and memory: ~0.25 GB per second)")
+    p.add_argument("--long-secs", type=float, default=5.6, help="longest capture of the extra pass for a cell whose SI messages "
+                                                                "have periods longer than --si-secs (default 5.6 s: rf512 = 5.12 s)")
+    p.add_argument("--no-long", action="store_true", help="no extra long capture for SIBs that did not fit in --si-secs")
     p.add_argument("--no-neighbours", action="store_true", help="do not check the carriers that the SIB4 of the decoded "
                                                                 "cells advertise (default: further rounds check them)")
     p.add_argument("--single", action="store_true", help="only the strongest cell of each carrier (default: also look for a "
@@ -389,6 +425,7 @@ def main():
     checked = set(arfcns)
     for rnd in range(MAX_ROUNDS):
         neigh = set()
+        redo = []   # (capture centre, gain, arfcn, [(reading id, PCI, SSB index)], seconds) for the long pass
         planned += len(plan)
         d = gsm_scan.tmp_dir(len(plan) * n * 4 + 50e6)
         files = [os.path.join(d, "nr_%d_%d.sc16" % (os.getpid(), i)) for i in range(len(plan))]
@@ -413,9 +450,13 @@ def main():
                 for arfcn in ns:
                     top = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1, si=a.si, multi=not a.single and a.sib1,
                                   offset_db=offsets.get(band_of(nr_arfcn_to_hz(arfcn)), 0.0))
+                    saved = []
+                    longest = 0
                     for k, res in enumerate([top] + ((top or {}).get("others") or [])):
                         if res and res.get("found"):
-                            save(conn, scan_id, res, loc)
+                            saved.append((save(conn, scan_id, res, loc), res["pci"], res["ssb_idx"]))
+                            if a.si and res.get("sib1", {}).get("ok"):
+                                longest = max(longest, si_missing(res)[1])
                             neigh |= sib4_carriers(res)
                             cells += 1
                             m = res["mib"]
@@ -443,6 +484,11 @@ def main():
                                     " [SI search space %d: %s]" % (res["si_search_space"], "its own occasions" if res.get("si_ss") else "not usable, SS0 tried")), flush=True)
                         else:
                             print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
+                    # an announced SIB not decoded: a longer capture later
+                    # (one SI window per period, so the capture must span a whole period plus margin)
+                    if a.si and not a.no_long and longest:
+                        redo.append((centre, gain, arfcn, saved,
+                                     min(max(longest * 0.01 + 0.3, 2 * a.secs), a.long_secs)))
                 if a.keep:
                     os.makedirs(a.keep, exist_ok=True)
                     shutil.copy(files[i], os.path.join(a.keep, "nr.%s.%d.%.3fMHz.30.72MSPS.sc16" % (
@@ -455,6 +501,33 @@ def main():
                     os.unlink(f)
                 except OSError:
                     pass
+        for centre, gain, arfcn, saved, secs in redo:
+            print("[nr] NR-ARFCN %d: SIBs with a period longer than %.1f s missing, recording %.1f s" % (
+                arfcn, a.secs, secs), flush=True)
+            nl = skip + int(secs * RATE)
+            f = os.path.join(gsm_scan.tmp_dir(nl * 4 + 50e6), "nr_long_%d.sc16" % os.getpid())
+            lrec = (DaemonRec if use_dec else BladeRFCli)([(centre, gain, [arfcn])], [f], nl, a.ppm, a.gain)
+            try:
+                lrec.start()
+                if not lrec.wait(0):
+                    print("[nr] long capture failed", flush=True)
+                    continue
+                res = analyse(f, centre, arfcn, gain, skip, sib1=True, si=True, multi=not a.single,
+                              offset_db=offsets.get(band_of(nr_arfcn_to_hz(arfcn)), 0.0))
+            finally:
+                lrec.stop()
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+            todo = dict((pci, rid) for rid, pci, ssb in saved)   # the SSB index may change between captures
+            for r in [res] + ((res or {}).get("others") or []):
+                if r and r.get("found") and r.get("sib1", {}).get("ok") and r["pci"] in todo:
+                    added = fill_si(conn, todo.pop(r["pci"]), r)
+                    print("[nr]   PCI %d: long capture added %s%s" % (r["pci"], " ".join(added) or "nothing", "" if not si_missing(r)[0] else
+                                                                       " (still missing %s)" % " ".join(sorted(si_missing(r)[0]))), flush=True)
+            for pci in todo:
+                print("[nr]   PCI %d: not decoded with SIB1 in the long capture, nothing added" % pci, flush=True)
         extra = sorted(n for n in neigh if n not in checked and plausible_ssb(n))
         if not extra or a.no_neighbours or not a.sib1:
             break
