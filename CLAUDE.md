@@ -374,5 +374,7 @@ cannot be tested end-to-end without it.
     failures at the new place, all LTE); needs an image rebuild, not run yet.
     **2026-12-22 (README 71)**: all-zero PDSCH blocks (CRC passes) are now a CRC failure in `lte_sib_decoder` (they had produced a
     fake all-minimum SIB2 and the ASN.1 failure spam); image rebuild needed, not run on air yet.
+    **2026-12-22 (README 72)**: PR #7 confirmed on air (0 ASN.1 failures); `lte_sib_decoder` answers `error` instead of `nocell` when radio
+    reads failed during the search (sib-scan counts it as an SDR error); image rebuild needed, not run yet.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
