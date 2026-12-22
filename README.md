@@ -2119,7 +2119,8 @@ Changes in this fork, newest last, with the reason for each.
     **On air**: `--si-secs 0.4 --long-min 5` recorded 5.0 s, 22.3 s from "recording" to the result (25 s
     with the analysis), the free memory fell from 13.9 to 10.4 GB (~3.5 GB), no errors; it added the missing SIB2
     of a cell (its SIB5, announced, still did not come, at an SNR of about -12 dB). A full 5G list the same
-    evening: 3 cells in 116 s, weaker than earlier (see the antenna note: only RX1 is used for 5G).
+    evening: 3 cells in 116 s, weaker than earlier (5G uses RX1 only, LTE both RX1 and RX2: a loose RX1 antenna after reconnecting the bladeRF would
+    show up like this; to be checked).
 
 ### Known limitations
 
