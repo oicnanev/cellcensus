@@ -2109,10 +2109,17 @@ Changes in this fork, newest last, with the reason for each.
     unchanged (SIB1 ok, same TAC/NCI/PCI, 1 SI message). Needs `docker compose build`; after it the "32 bits"
     lines should be gone and some SIBs that had odd values (a SIB3 behind a long SIB2 extension) may
     now decode differently: compare a run before/after if in doubt.
+    **On air (VM, 3 runs of 10 carriers)**: 0 "32 bits" lines (14 before), 0 "Decoding failure", 0 "did not
+    unpack"; SIB content equal to the previous run except two fields that changed in the network
+    (a SIB1 value tag, one PUCCH value in a SIB2), none at their minimum; times 51/67/43 s.
 75. `nr_scan.py --long-min SECS` (2026-12-22): shortest duration of the long recapture of decision 69
     (default 0). To exercise the ~5 s capture on air without a cell that needs it: `--si-secs 0.4
     --long-min 5 --arfcns <a cell that then misses SIBs>`; it also shows the time and the memory of such a
     capture (~0.7 GB file + ~1.4 GB for the analysis).
+    **On air**: `--si-secs 0.4 --long-min 5` recorded 5.0 s, 22.3 s from "recording" to the result (25 s
+    with the analysis), the free memory fell from 13.9 to 10.4 GB (~3.5 GB), no errors; it added the missing SIB2
+    of a cell (its SIB5, announced, still did not come, at an SNR of about -12 dB). A full 5G list the same
+    evening: 3 cells in 116 s, weaker than earlier (see the antenna note: only RX1 is used for 5G).
 
 ### Known limitations
 
