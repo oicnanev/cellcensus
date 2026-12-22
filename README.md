@@ -2008,6 +2008,19 @@ Changes in this fork, newest last, with the reason for each.
     2) look for `[additional cell N on this carrier]` lines (count them, and check that the main cell of
     each carrier is unchanged vs. `--single`); 3) no identifiers in the report.
 
+68. **LTE neighbours from the SIB5 of 5G cells** (2026-12-22). The NR SIB5 lists the
+    LTE carriers (`carrierFreqListEUTRA[].carrierFreq`, an EARFCN) that a 5G cell
+    advertises for reselection. `update_learned` (web app server) now reads the `sib5` of
+    every NR reading and adds those EARFCNs to the learned list (field
+    `last_advertised_nr`, plus the operator PLMNs), exactly like the LTE SIB5 ones: the
+    next LTE known-EARFCN run (the Portugal preset) checks them, and the Known EARFCNs
+    panel shows `5G SIB5` as the source. Learning only: nothing extra is scanned in
+    the 5G step, by the user's choice (a same-run LTE check would switch the bladeRF
+    between decoder modes). Tested in the cloud with a synthetic NR SIB5 (names checked
+    against srsRAN's ASN.1 JSON writer); to see it on air a cell must broadcast a SIB5
+    (so far the Portuguese cells we decoded did not always, check the Known EARFCNs
+    panel after a 5G run: LTE carriers marked `5G SIB5`).
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

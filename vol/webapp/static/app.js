@@ -581,7 +581,8 @@ async function loadEarfcns() {
   const rows = await api("/api/earfcns");
   $("#earfcn-count").textContent = `(${rows.length})`;
   $("#earfcns tbody").innerHTML = rows.map((r) => {
-    const src = [r.in_list_file ? "list" : "", r.last_seen ? "read" : "", r.last_advertised ? "SIB5" : ""]
+    const src = [r.in_list_file ? "list" : "", r.last_seen ? "read" : "", r.last_advertised ? "SIB5" : "",
+      r.last_advertised_nr ? "5G SIB5" : ""]
       .filter(Boolean).join(" · ");
     const last = r.last_seen ? new Date(r.last_seen).toLocaleDateString() : "";
     return `<tr><td>${esc(r.earfcn)}</td><td>${esc(r.band ?? "?")}</td><td>${esc(r.dl_freq_mhz ?? "")}</td>` +
