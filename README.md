@@ -1947,7 +1947,13 @@ Changes in this fork, newest last, with the reason for each.
     bladeRF uses RX1 only (as with 2G). The scan list shows "5G" for these scans and the
     status line follows `[nr]` lines (task "5G capture", current NR-ARFCN). A persistent
     `lte_sib_decoder` must run at 30.72 MSPS (the default) or `nr_scan.py` asks to stop it.
-    **Test (VM, bladeRF)**: restart the service, pick "5G only", Run: the readings table must
+    **Tested in the VM (2026-12-22)**: "5G only" 65 s, 5 cells with MIB, 4 with SIB1 and
+    SIB2-5; Portugal preset + 2G + 5G 183 s (LTE 88 s, 2G 15 s, 5G 80 s), in order and
+    without errors; HackRF gets the "needs a bladeRF" error. Known: the BW column is empty
+    for NR (carrier bandwidth is in SIB1, not parsed yet); at 61.44 MSPS the 5G step fails
+    (the run log warns); a persistent decoder started by the web app keeps the bladeRF, so a
+    manual `nr_scan.py` in another container fails meanwhile.
+    **Original test steps**: restart the service, pick "5G only", Run: the readings table must
     fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
     Portugal preset and check that LTE, 2G and 5G steps run in order.
 

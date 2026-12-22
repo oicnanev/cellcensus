@@ -782,6 +782,8 @@ def start_scan(params):
     if (params.get("device") == "bladeRF" and str(params.get("antennas", "1")) == "2"
             and (params.get("gsm") or params.get("mode") == "gsm")):
         hub.add_log("[webapp] 2G with a bladeRF uses RX1 only: two antennas lose samples over the USB")
+    if (params.get("nr") or params.get("mode") == "nr") and str(params.get("srate", "")) == "61.44":
+        hub.add_log("[webapp] 5G needs the bladeRF at 30.72 MSPS: with 61.44 the 5G step will fail")
     hub.stop_requested = False
     hub.repeat = bool(params.get("repeat"))
     now = readings_db.now()

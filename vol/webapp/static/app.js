@@ -58,8 +58,9 @@ function tick() {
     // st.bands: the steps that have a band (LTE bands, "2G"), not an LTE list
     const steps = st.bands || [];
     const lte = steps.filter((b) => /^\d+$/.test(String(b))).length;
+    const extra = ["2G", "5G"].filter((x) => steps.includes(x));
     const parts = [st.run > 1 ? `${st.run} runs` : "", lte > 1 ? `${lte} bands` : "",
-      steps.includes("2G") ? "with 2G" : "", steps.includes("5G") ? "with 5G" : ""].filter(Boolean);
+      extra.length ? "with " + extra.join(" + ") : ""].filter(Boolean);
     el.textContent = `last ${st.run > 1 ? "session" : "run"} ${hms((Date.parse(st.finished) - Date.parse(st.started)) / 1000)}` +
       (parts.length ? ` (${parts.join(", ")})` : "");
   } else {
@@ -551,7 +552,7 @@ function showStatus(st) {
   if (st.band) parts.push(bandLabel(st.band));
   if (st.scan_id) parts.push(`scan #${st.scan_id}`);
   if (st.task) parts.push(st.task);
-  if (st.earfcn) parts.push(`EARFCN ${st.earfcn}`);
+  if (st.earfcn) parts.push(`${/^5G/.test(st.task || "") ? "NR-ARFCN" : "EARFCN"} ${st.earfcn}`);
   if (st.ppm != null) parts.push(`${st.ppm} ppm`);
   if (!st.running && st.exit_code != null) parts.push(`last exit ${st.exit_code}`);
   $("#activity").textContent = parts.join(" · ");
