@@ -43,6 +43,7 @@ struct args_t {
   long        skip        = 0;      // samples to drop at the start (the SDR is still settling after a retune)
   double      gain        = NAN;    // RX gain used for the capture (dB), for the RSRP in dBm
   double      gain_offset = 62;     // same convention as lte_sib_decoder (srsue's phy.rx_gain_offset)
+  bool        verbose     = false;  // -v: SIB1 attempts on stderr
   bool        sib1        = false;  // -1: also decode SIB1
   double      min_corr    = 0.2;    // PBCH DMRS correlation threshold (srsRAN default 0.5; the PBCH CRC rejects false alarms)
 };
@@ -63,6 +64,7 @@ static void usage(const char* prog)
          "  -g DB       RX gain of the capture: adds an RSRP in dBm (rsrp_dbm), with -O\n"
          "  -O DB       gain offset for rsrp_dbm (default 62, as lte_sib_decoder)\n"
          "  -t X        PBCH DMRS correlation threshold (default 0.2, srsRAN's is 0.5)\n"
+         "  -v          with -1: print every SIB1 attempt (slot, PDCCH DMRS correlation) on stderr\n"
          "  -1          also decode SIB1 (phase 2): needs a capture centred on the SSB\n",
          prog);
 }
@@ -82,7 +84,7 @@ static double nr_arfcn_to_hz(long n)
 static bool parse_args(args_t& a, int argc, char** argv)
 {
   int opt;
-  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:1h")) != -1) {
+  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:1vh")) != -1) {
     switch (opt) {
       case 'i': a.file = optarg; break;
       case 'x': a.fmt = optarg; break;
@@ -98,6 +100,7 @@ static bool parse_args(args_t& a, int argc, char** argv)
       case 'O': a.gain_offset = atof(optarg); break;
       case 't': a.min_corr = atof(optarg); break;
       case '1': a.sib1 = true; break;
+      case 'v': a.verbose = true; break;
       default: return false;
     }
   }
@@ -305,6 +308,7 @@ int main(int argc, char** argv)
     in.typeA_pos3  = mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3;
     in.sfn         = mib.sfn;
     in.cfo_hz      = m.cfo_hz;
+    in.verbose     = a.verbose;
     in.frame_start = nr_sib1::frame_start_from_ssb(res.t_offset, ssb.l_first[mib.ssb_idx], mib.hrf, a.scs_khz, a.srate);
     nr_sib1::Out o;
     {

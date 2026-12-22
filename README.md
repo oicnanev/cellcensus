@@ -1757,6 +1757,9 @@ Changes in this fork, newest last, with the reason for each.
     builds TAC and NCI bit by bit. A SIB1 without `trackingAreaCode` (optional) is
     saved with a NULL TAC instead of -1.
 
+    `nr_ssb_scan -1 -v` prints every SIB1 attempt on stderr (slot, SFN, first symbol, best PDCCH DMRS
+    correlation, DCIs found, PDSCH CRC): ~1.0 = a real PDCCH was demodulated, ~0.2-0.3 = noise.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

@@ -135,7 +135,7 @@ private:
   srsran_softbuffer_rx_t  sb_ = {};
   bool                    sb_ok_ = false;
   cf_t*                   saved_sf_ = nullptr;
-  uint32_t sz_ = 0, N_ = 0, nrb_ = 0, r0_ = 2;
+  uint32_t sz_ = 0, N_ = 0, nrb_ = 0, r0_ = 2, sfn_dbg_ = 0;
   int      mu_ = 1;
 
   void cleanup();
@@ -311,6 +311,18 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
     srsran_dci_dl_nr_t dci = {};
     int nd = srsran_ue_dl_nr_find_dl_dci(&ue_, &slot, SRSRAN_SIRNTI, srsran_rnti_type_si, &dci, 1);
     ue_.sf_symbols[0] = grid_;
+    if (in_.verbose && ul == 0) {
+      // best PDCCH DMRS correlation among the candidates of this attempt (0.5+ = a real PDCCH is there)
+      float best = 0, epre = -99;
+      for (uint32_t i = 0; i < ue_.pdcch_info_count; i++) {
+        if (ue_.pdcch_info[i].measure.norm_corr > best) {
+          best = ue_.pdcch_info[i].measure.norm_corr;
+          epre = ue_.pdcch_info[i].measure.epre_dBfs;
+        }
+      }
+      fprintf(stderr, "try slot %u (sfn %u) sym %u: best DMRS corr %.2f epre %.1f dBfs, %d DCI\n", slot_n, sfn_dbg_, first_sym,
+              best, epre, nd);
+    }
     if (nd < 1) {
       continue;
     }
@@ -365,6 +377,7 @@ inline bool Decoder::attempt(Out& out, const Cs0& cs, double f0, double k_unit_h
   if (srsran_ue_dl_nr_set_carrier(&ue_, &carrier) < SRSRAN_SUCCESS) {
     return false;
   }
+  sfn_dbg_ = sfn_k;
   if (try_pdcch_pdsch(out, cs, carrier, slot_n, first_sym, s0, f0)) {
     out.sfn = sfn_k;
     char b[96];
