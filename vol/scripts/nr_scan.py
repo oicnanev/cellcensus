@@ -23,6 +23,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import sys
 import time
 
@@ -149,8 +150,9 @@ class BladeRFCli:
             tuned = int(round(centre * (1 + self.ppm / 1e6)))
             cmds += ["set frequency rx %d" % tuned, "set gain rx %s" % (self.gain if self.gain is not None else g),
                      "rx config file=%s format=bin n=%d" % (f, self.n), "rx start", "rx wait"]
-        self.proc = subprocess.Popen(["bladeRF-cli", "-e", "; ".join(cmds)], stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL)
+        # keep what bladeRF-cli says ("No bladeRF device(s) available" ...) to show it when a capture fails
+        self.log = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(["bladeRF-cli", "-e", "; ".join(cmds)], stdout=self.log, stderr=subprocess.STDOUT)
 
     def wait(self, i):
         deadline = time.monotonic() + 20 + 2 * (self.n / RATE + 0.5) * (i + 1)
@@ -164,6 +166,9 @@ class BladeRFCli:
                 try:
                     return os.path.getsize(self.files[i]) == self.bytes
                 except OSError:
+                    self.log.seek(0)
+                    msg = self.log.read().decode(errors="replace").strip().splitlines()
+                    print("[nr] bladeRF-cli: %s" % (" | ".join(msg[-3:]) or "exited without output"), flush=True)
                     return False
             time.sleep(0.02)
         return False

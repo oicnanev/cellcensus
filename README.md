@@ -1833,6 +1833,19 @@ Changes in this fork, newest last, with the reason for each.
     every level >= 2 (the CRC is RNTI-masked, so extra candidates do not give false
     messages).
 
+    **Third phase 3 analysis (saved captures):** the TDRA fix works (no more
+    `Row not implemented`) but on 648480 every SI PDSCH fails the CRC (QPSK mcs 1,
+    S=2 L=12 on a `pos3` cell; the SIB1 of the same cell decodes), and on 154570 a
+    strong PDCCH DMRS (corr 0.93) in slot 5 symbol 0 of the first frame of each SI
+    window gives no DCI. Both are not understood yet, so `-v` in the SI pass now
+    prints every PDCCH candidate with correlation > 0.3 (AL, first CCE, EVM, CRC)
+    and, on a PDSCH CRC failure, the grant (S, L, k, mapping, DMRS position and
+    additional positions, MCS, RV, RE count, EVM). `nr_scan.py` keeps the output
+    of `bladeRF-cli` and prints its last lines when a capture fails ("No bladeRF
+    device(s) available"). Note for the web app: its persistent `lte_sib_decoder`
+    keeps the bladeRF open, so `nr_scan.py` in another container cannot capture
+    until the web app is idle/restarted.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

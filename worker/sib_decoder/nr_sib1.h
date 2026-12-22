@@ -504,6 +504,17 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
       fprintf(stderr, "try slot %u (sfn %u) sym %u: best DMRS corr %.2f epre %.1f dBfs, %d DCI\n", slot_n, sfn_dbg_, first_sym,
               best, epre, nd);
     }
+    if (in_.verbose && si_stage_ && ul == (uint32_t)std::max(only_ul_, 0)) {
+      // SI pass: every PDCCH candidate with a DMRS that correlates (AL, first CCE, correlation, EVM, CRC)
+      for (uint32_t i = 0; i < ue_.pdcch_info_count; i++) {
+        const auto& pi = ue_.pdcch_info[i];
+        if (pi.measure.norm_corr > 0.3f) {
+          fprintf(stderr, "  cand slot %u sym %u AL%u cce %u: corr %.2f epre %.1f evm %.2f crc %d bits %u\n", slot_n, first_sym,
+                  1u << pi.dci_ctx.location.L, pi.dci_ctx.location.ncce, pi.measure.norm_corr, pi.measure.epre_dBfs,
+                  pi.result.evm, (int)pi.result.crc, pi.nof_bits);
+        }
+      }
+    }
     if (nd < 1) {
       continue;
     }
@@ -541,7 +552,11 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
       continue;
     }
     if (!res.tb[0].crc) {
-      if (in_.verbose) fprintf(stderr, "PDSCH CRC fail (tbs %u)\n", cfg.grant.tb[0].tbs);
+      if (in_.verbose)
+        fprintf(stderr, "PDSCH CRC fail (tbs %u) S=%u L=%u k=%u map=%c typeA_pos=%d add_pos=%d mcs=%u rv=%u nof_re=%u evm=%.2f\n",
+                cfg.grant.tb[0].tbs, cfg.grant.S, cfg.grant.L, cfg.grant.k, cfg.grant.mapping == srsran_sch_mapping_type_A ? 'A' : 'B',
+                (int)cfg.dmrs.typeA_pos, (int)cfg.dmrs.additional_pos, cfg.grant.tb[0].mcs, cfg.grant.tb[0].rv,
+                cfg.grant.tb[0].nof_re, res.evm[0]);
       continue;
     }
     out.slot      = slot_n;
