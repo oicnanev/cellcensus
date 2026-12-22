@@ -67,6 +67,12 @@ cannot be tested end-to-end without it.
   and design decisions" + affected usage docs), in the same commit. README is
   in English and lists per-distro install commands. Talk to the user in PT-PT.
 
+- **Pull requests**: only open one when the user asks. Once a PR I opened at the user's request
+  is open, merge it into `main` straight away (merge commit, `gh api PUT .../pulls/N/merge`
+  with `merge_method=merge`) without asking again: standing instruction from the user
+  (2026-12-22). Report the merge commit afterwards. Never merge a PR I did not open, and
+  never merge one with a failing required check or conflicts.
+
 - Python 3 scripts, plain stdlib (`sqlite3`, `json`), no package structure;
   exception: `lte_pss.py` and its users need numpy (in the image).
 - Bash for orchestration.
