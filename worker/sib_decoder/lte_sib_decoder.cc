@@ -386,6 +386,7 @@ static double si_wait(const si_state_t& st, double cap_s)
 // the carrier being decoded and how many unpack failures were already shown for it (see handle_dlsch)
 static int g_earfcn      = -1;
 static int g_unpack_fail = 0;
+static int g_zero_crc    = 0; // all-zero transport blocks with a good CRC ignored on this carrier
 
 // returns true if something new was decoded
 static bool handle_dlsch(FILE* f, si_state_t& st, uint8_t* payload, uint32_t nbytes)
@@ -527,6 +528,15 @@ static int decode_si(srsran_ue_dl_t*     q,
       return -1;
     }
     *crc = res[0].crc;
+    // An all-zero block has an all-zero CRC, so noise that decodes to zeros "passes" the CRC. It is not a
+    // message: treat it as a failure (the soft buffer and the other redundancy versions go on). Left in, it
+    // unpacked as a SIB2 with every field at its minimum (README 71).
+    if (*crc && tbs > 0 && std::all_of(payload, payload + tbs / 8, [](uint8_t b) { return b == 0; })) {
+      *crc = false;
+      if (g_zero_crc++ < 2) {
+        printf("EARFCN %d: all-zero payload with a good CRC ignored (%d bytes)\n", g_earfcn, tbs / 8);
+      }
+    }
     return 0;
   };
   if (rv >= 0) {
@@ -585,6 +595,7 @@ static const char* process_carrier(rx_t&         rx,
   if (earfcn != g_earfcn) {
     g_earfcn      = earfcn;
     g_unpack_fail = 0;
+    g_zero_crc    = 0;
   }
   double dl = srsran_band_fd(earfcn) * 1e6;
   if (dl <= 0) {
