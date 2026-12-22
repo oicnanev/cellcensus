@@ -1884,6 +1884,14 @@ Changes in this fork, newest last, with the reason for each.
     candidates). Full list on air with `--si` after the CRC-residual patch: 64.7 s,
     no regressions. Untested for 154570.
 
+    **Phase 3 complete on air (2026-12-22):** the lower correlation threshold made
+    154570's AL8 DCI decode (CRC ok at correlation 0.35-0.41; `sii=1`, then sib2 +
+    sib4). Last full list with `--si`: 61.4 s, 6 cells with MIB, 5 with SIB1, and
+    all 5 got every SIB they announce (154570, 431070, 637632, 648480; 641376
+    failed SIB1 in that run at SNR 1.4 dB, it decoded in others). Open: cells
+    below ~2 dB SNR (156750), several PCIs per carrier, per-band RSRP
+    calibration, n78 637632 is now decoded at SNR 7 dB.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

@@ -355,8 +355,10 @@ cannot be tested end-to-end without it.
     **Phase 3 (SIB2-5) written 2026-12-22** (README 64): `nr_ssb_scan -2` / `nr_scan.py --si`
     (`--si-secs` 1.3): second pass over the capture with the SIB1 geometry, every SS0
     occasion, DCIs with sii=1 -> `systemInformation` -> sib2..sib9 columns. Only
-    **works on air** (2026-12-22: 3 of 4 cells with SIB1 get every announced SIB2-5; n28 154570
-    does not: its SI PDCCHs have another RNTI, being investigated). Needs patches
-    si_time_ra_0a (TDRA row 2) and the DMRS reference fix (CRB0 for type 0A SI, in nr_sib1.h).
+    **works on air** (2026-12-22: every cell with SIB1 gets every announced SIB2-5, whole list
+    `--si` ~62 s; 154570 needed the PDCCH DMRS correlation threshold 0.2 for its wide AL8). Needs
+    patches si_time_ra_0a (TDRA row 2), pdcch_crc_residual (diagnostic) and the DMRS reference fix
+    (CRB0 for type 0A SI, in nr_sib1.h). Not done: web app display of NR (tech badge, README decision
+    to come), SI search spaces in a CORESET other than 0, SI periods > 1.3 s capture.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
