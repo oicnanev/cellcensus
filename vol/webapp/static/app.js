@@ -59,7 +59,7 @@ function tick() {
     const steps = st.bands || [];
     const lte = steps.filter((b) => /^\d+$/.test(String(b))).length;
     const parts = [st.run > 1 ? `${st.run} runs` : "", lte > 1 ? `${lte} bands` : "",
-      steps.includes("2G") ? "with 2G" : ""].filter(Boolean);
+      steps.includes("2G") ? "with 2G" : "", steps.includes("5G") ? "with 5G" : ""].filter(Boolean);
     el.textContent = `last ${st.run > 1 ? "session" : "run"} ${hms((Date.parse(st.finished) - Date.parse(st.started)) / 1000)}` +
       (parts.length ? ` (${parts.join(", ")})` : "");
   } else {
@@ -400,7 +400,7 @@ async function loadScans() {
   const cur = sel.value;
   sel.innerHTML = '<option value="">all</option>' + scans.map((s) =>
     `<option value="${s.id}">#${s.id} ${esc(new Date(s.started).toLocaleString())}` +
-    `${s.band ? " B" + esc(s.band) : ""}${(s.args || "").startsWith("gsm_scan") ? " 2G" : ""} · ${s.readings} reading(s)` +
+    `${s.band ? " B" + esc(s.band) : ""}${(s.args || "").startsWith("gsm_scan") ? " 2G" : (s.args || "").startsWith("nr_scan") ? " 5G" : ""} · ${s.readings} reading(s)` +
     `${s.finished ? " · " + hms((Date.parse(s.finished) - Date.parse(s.started)) / 1000) : " · running"}` +
     `</option>`).join("");
   sel.value = cur;
@@ -496,6 +496,9 @@ applySdr(false);
 // "Also 2G" is remembered per browser
 try { form.gsm.checked = localStorage.getItem("gsm") === "1"; } catch (e) {}
 form.gsm.onchange = () => { try { localStorage.setItem("gsm", form.gsm.checked ? "1" : "0"); } catch (e) {} };
+// "Also 5G" too
+try { form.nr.checked = localStorage.getItem("nr") === "1"; } catch (e) {}
+form.nr.onchange = () => { try { localStorage.setItem("nr", form.nr.checked ? "1" : "0"); } catch (e) {} };
 
 // "Repeat until Stop" (not remembered: a page reload must not start endless runs).
 // Changed during a run it applies at once: unticked, the run in progress is the last.
@@ -505,10 +508,12 @@ form.repeat.onchange = () => {
 
 function updateFormMode() {
   const mode = form.mode.value;
-  document.querySelector(".for-band").style.display = mode === "list" || mode === "gsm" ? "none" : "";
-  document.querySelector(".for-bands").style.display =
-    mode !== "list" && mode !== "gsm" && form.band.value === "custom" ? "" : "none";
-  for (const el of document.querySelectorAll(".for-lte")) el.style.display = mode === "gsm" ? "none" : "";
+  const noBand = mode === "list" || mode === "gsm" || mode === "nr";
+  document.querySelector(".for-band").style.display = noBand ? "none" : "";
+  document.querySelector(".for-bands").style.display = !noBand && form.band.value === "custom" ? "" : "none";
+  for (const el of document.querySelectorAll(".for-lte")) el.style.display = mode === "gsm" || mode === "nr" ? "none" : "";
+  // "Also 5G" stays visible in every mode but 5G only
+  form.nr.closest("label").style.display = mode === "nr" ? "none" : "";
   document.querySelector(".for-list").style.display = mode === "list" ? "" : "none";
 }
 // mode and band are remembered per browser (default: the known-EARFCN preset)
@@ -522,6 +527,7 @@ form.onsubmit = async (e) => {
   const body = Object.fromEntries(new FormData(form));
   body.recursive = form.recursive.checked;
   body.gsm = form.gsm.checked;
+  body.nr = form.nr.checked;
   body.repeat = form.repeat.checked;
   try {
     await api("/api/scan", body);

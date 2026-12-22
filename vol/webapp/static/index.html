@@ -39,6 +39,7 @@
             <option value="cell_search">cell_search</option>
             <option value="list">EARFCN list</option>
             <option value="gsm">2G only (GSM 900/1800)</option>
+            <option value="nr">5G only (NR, bladeRF)</option>
           </select>
         </label>
         <label class="for-band">Band
@@ -99,6 +100,7 @@
         </div>
         <label class="check for-lte"><input name="recursive" type="checkbox"> Follow SIB5 neighbours</label>
         <label class="check for-lte" title="after LTE: wide captures of GSM-900 and DCS-1800 (bladeRF or HackRF), ~30 s with a bladeRF"><input name="gsm" type="checkbox"> Also 2G (GSM 900/1800)</label>
+        <label class="check for-lte" title="after LTE (and 2G): known and learned 5G NR carriers with the bladeRF: SSB, MIB, SIB1 and SIB2-5, ~1 min"><input name="nr" type="checkbox"> Also 5G (NR, bladeRF)</label>
         <label class="check" title="start the same scan again as soon as it ends, e.g. while driving; each run is its own scan. Untick during a run to make it the last one"><input name="repeat" type="checkbox"> Repeat until Stop</label>
         <div class="buttons">
           <button type="submit" id="run">Run</button>

@@ -1935,6 +1935,22 @@ Changes in this fork, newest last, with the reason for each.
     The demo database (`vol/webapp/demo/make_demo_db.py`, fictitious data) has NR
     readings too. After pulling: `sudo systemctl restart cellcensus-webapp`.
 
+66. **Web app: 5G NR scans** (2026-12-22). New mode **"5G only (NR, bladeRF)"** and a
+    checkbox **"Also 5G (NR, bladeRF)"** (after LTE and 2G, like "Also 2G"; remembered
+    per browser). The step runs `vol/scripts/nr_scan.py --si`: SSB search, MIB, SIB1 and
+    SIB2-5 (the depth validated on air, ~1 min for the list) on the **known list plus the
+    learned carriers**: `helpers/earfcns/nr_portugal.txt` and every NR-ARFCN that already
+    gave an `NR` reading in the database, ascending. SIB4/SIB5 neighbours of decoded cells
+    are not followed yet. bladeRF only (a 30.72 MSPS capture of n78 is beyond a HackRF):
+    other SDRs get an error. Band, gain and ppm fields do not apply (gains are chosen per
+    frequency by `nr_scan.py`: 15 below 1 GHz, 40 up to 3 GHz, 50 above). With 5G ticked the
+    bladeRF uses RX1 only (as with 2G). The scan list shows "5G" for these scans and the
+    status line follows `[nr]` lines (task "5G capture", current NR-ARFCN). A persistent
+    `lte_sib_decoder` must run at 30.72 MSPS (the default) or `nr_scan.py` asks to stop it.
+    **Test (VM, bladeRF)**: restart the service, pick "5G only", Run: the readings table must
+    fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
+    Portugal preset and check that LTE, 2G and 5G steps run in order.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
