@@ -1795,7 +1795,8 @@ Changes in this fork, newest last, with the reason for each.
       +-CFO/carrier and the pass repeated (bladeRF: LO and sample clock share one
       reference). The SIB1 search now covers the whole capture too;
     - SI periods are 8-512 frames: 1.3 s covers up to rf128. A message with a
-      longer period (often SIB4/5/6...) needs `--si-secs` 2.6 or 5.2 (~0.25 GB of
+      longer period (often SIB4/5/6...) needs `--si-secs` 2.6 or 5.2 (decision 69 does it
+      automatically for the cells that miss a SIB) (~0.25 GB of
       RAM per second in `nr_ssb_scan`, which reads the capture as complex float);
     - readings: `sib2`..`sib9` columns of the readings DB with the SIB as JSON
       (names as in the ASN.1 module).
@@ -2020,6 +2021,22 @@ Changes in this fork, newest last, with the reason for each.
     against srsRAN's ASN.1 JSON writer); to see it on air a cell must broadcast a SIB5
     (so far the Portuguese cells we decoded did not always, check the Known EARFCNs
     panel after a 5G run: LTE carriers marked `5G SIB5`).
+
+69. **Long capture for SIBs that did not arrive** (2026-12-22). With `--si` the first
+    capture is 1.3 s (SI periods up to 128 frames). If the SIB1 says that a SIB is
+    broadcast and its SI message was not decoded, `nr_scan.py` records the carrier again
+    after the round (the bladeRF is free then), with a length of one period of the longest
+    missing message plus 0.3 s, at least twice `--si-secs`, at most `--long-secs` (default 5.6 s:
+    covers rf512 = 5.12 s; ~0.7 GB of file, ~1.4 GB more as float in `nr_ssb_scan`). It
+    analyses it with `--si` again and only **adds** the SIBs the saved reading lacks (matched
+    by PCI + SSB index; a SIB that is already there is never overwritten, `fill_si`). Costs
+    time only for the cells that miss something (one extra capture + analysis each, ~7-12 s).
+    `--no-long` turns it off; the log line is `SIBs with a period longer than ... missing`
+    and `PCI n: long capture added sibN`. Cloud-tested: the helpers (`si_missing`,
+    `fill_si`) on synthetic data; the recording path reuses the existing recorders and has
+    not run on air. So far every cell got every announced SIB in 1.3 s, so the pass
+    may never trigger; to force it on the VM use `--si-secs 0.4` (SIB4/5 are then
+    missing on purpose) and check that the long capture brings them in.
 
 ### Known limitations
 
