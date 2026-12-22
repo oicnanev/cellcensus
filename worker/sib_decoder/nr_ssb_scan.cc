@@ -318,9 +318,9 @@ int main(int argc, char** argv)
         j.replace(p, 2, "{\"setup\":{");
         p += 11;
       }
-      printf(",\"sib1\":{\"ok\":true,\"mcc\":\"%s\",\"mnc\":\"%s\",\"tac\":%lld,\"nci\":%lld,\"gnb\":%lld,"
+      printf(",\"sib1\":{\"ok\":true,\"mcc\":\"%s\",\"mnc\":\"%s\",\"tac\":%s,\"nci\":%lld,\"gnb\":%lld,"
              "\"sfn\":%u,\"slot\":%u,\"geometry\":\"%s\",\"message\":%s}",
-             o.mcc.c_str(), o.mnc.c_str(), (long long)o.tac, (long long)o.nci, (long long)(o.nci >> 12), o.sfn, o.slot,
+             o.mcc.c_str(), o.mnc.c_str(), o.tac >= 0 ? std::to_string(o.tac).c_str() : "null", (long long)o.nci, (long long)(o.nci >> 12), o.sfn, o.slot,
              o.geometry.c_str(), j.c_str());
     } else {
       printf(",\"sib1\":{\"ok\":false,\"why\":\"%s\",\"tries\":%u}", o.why.c_str(), o.tries);

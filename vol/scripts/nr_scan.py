@@ -262,7 +262,7 @@ def save(conn, scan_id, res, loc):
     s1 = res.get("sib1")
     if s1 and s1.get("ok"):
         # NR: eci = NCI (36 bit), enb_id = gNB (NCI >> 12), cell_id = NCI & 0xfff, sib1 = the SIB1 as JSON
-        fields.update(mcc=s1["mcc"], mnc=s1["mnc"], plmns="%s-%s" % (s1["mcc"], s1["mnc"]), tac=s1["tac"],
+        fields.update(mcc=s1["mcc"], mnc=s1["mnc"], plmns="%s-%s" % (s1["mcc"], s1["mnc"]), tac=s1["tac"],  # tac None: not in this SIB1
                       eci=s1["nci"], enb_id=s1["gnb"], cell_id=s1["nci"] & 0xfff,
                       cgi="%s-%s-%d" % (s1["mcc"], s1["mnc"], s1["nci"]), sib1=json.dumps(s1["message"]))
     readings_db.update_reading(conn, rid, **fields)
@@ -348,8 +348,8 @@ def main():
                               " (BARRED)" if m["cellBarred"] else ""), flush=True)
                     s1 = res.get("sib1")
                     if s1 and s1.get("ok"):
-                        print("[nr]   SIB1: PLMN %s-%s, TAC %d, NCI %d (gNB %d, cell %d)  [%s]" % (
-                            s1["mcc"], s1["mnc"], s1["tac"], s1["nci"], s1["gnb"], s1["nci"] & 0xfff,
+                        print("[nr]   SIB1: PLMN %s-%s, TAC %s, NCI %d (gNB %d, cell %d)  [%s]" % (
+                            s1["mcc"], s1["mnc"], s1["tac"] if s1["tac"] is not None else "-", s1["nci"], s1["gnb"], s1["nci"] & 0xfff,
                             s1["geometry"]), flush=True)
                     elif s1:
                         print("[nr]   SIB1: not decoded (%s)" % s1.get("why"), flush=True)

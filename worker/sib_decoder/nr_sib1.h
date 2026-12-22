@@ -74,6 +74,18 @@ struct Out {
   std::string geometry;      // which hypothesis worked
 };
 
+// bits of a fixed_bitstring (MSB first) as a number; srsRAN's to_number() computes ptr[i] << (i * 8u) in int, which
+// sign-extends the 4th byte and loses the 5th: wrong for any NCI >= 2^31
+template <class B>
+static inline int64_t bits_to_number(const B& b)
+{
+  uint64_t v = 0;
+  for (uint32_t i = 0; i < b.length(); i++) {
+    v = (v << 1) | (b.get(b.length() - 1 - i) ? 1u : 0u); // get(): bit 0 is the last bit of the string
+  }
+  return (int64_t)v;
+}
+
 static inline uint32_t cp_len(uint32_t l_in_sf, int mu, double fs)
 {
   const double sz    = fs / (15000.0 * (1 << mu));
@@ -231,8 +243,8 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
       for (int i = 0; i < 3; i++) out.mcc += (char)('0' + id.mcc[i]);
       for (uint32_t i = 0; i < id.mnc.size(); i++) out.mnc += (char)('0' + id.mnc[i]);
     }
-    if (p.tac_present) out.tac = (int64_t)p.tac.to_number();
-    out.nci = (int64_t)p.cell_id.to_number();
+    if (p.tac_present) out.tac = bits_to_number(p.tac);
+    out.nci = bits_to_number(p.cell_id);
   }
   return true;
 }

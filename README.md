@@ -1747,6 +1747,16 @@ Changes in this fork, newest last, with the reason for each.
     the capture centre moves by the residual and the SSB keeps its true frequency.
     n28 saturated at gain 50 (2.8 % and 12.8 % clipped samples): 15 is the default.
 
+    **Second on-air run: SIB1 decodes on air** (n78 and n28 cells; the n78 `pos3`
+    cell on the first try, so CORESET0 table 13-4, SS0 and the 30 kHz demodulator
+    work). Full list with `--sib1`: ~9 s, 5-6 cells, 2-3 with SIB1; some cells
+    (one n1 at SNR 9-10 dB, weak n78/n28) still give `no_sib1_found`, and a n78
+    cell decodes in about one capture of three regardless of SNR (open). Bug found:
+    srsRAN's `bitstring::to_number` computes `ptr[i] << (i * 8)` in `int`, so any
+    NCI >= 2^31 came out wrong (sign extension, 5th byte lost); `nr_sib1.h` now
+    builds TAC and NCI bit by bit. A SIB1 without `trackingAreaCode` (optional) is
+    saved with a NULL TAC instead of -1.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).
