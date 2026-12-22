@@ -627,7 +627,7 @@ while true; do
               sdr_err=0
               while read -r -t 120 -u "${DEC[0]}" line; do
                 echo "$line"
-                [[ $line =~ RX\ failed|NIOS\ II|fatal\ IO|transfer\ error|Transfer\ timed ]] && sdr_err=1
+                [[ $line =~ RX\ failed|radio\ read\(s\)\ failed|NIOS\ II|fatal\ IO|transfer\ error|Transfer\ timed ]] && sdr_err=1
                 [[ $line == "done $earfcn error" ]] && sdr_err=1
                 [[ $line == "done $earfcn "* ]] && break
               done
