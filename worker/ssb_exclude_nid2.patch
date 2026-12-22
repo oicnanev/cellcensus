@@ -1,0 +1,26 @@
+diff --git a/lib/include/srsran/phy/sync/ssb.h b/lib/include/srsran/phy/sync/ssb.h
+index 59ad75f..b7e9cd2 100644
+--- a/lib/include/srsran/phy/sync/ssb.h
++++ b/lib/include/srsran/phy/sync/ssb.h
+@@ -85,6 +85,7 @@ typedef struct SRSRAN_API {
+  */
+ typedef struct SRSRAN_API {
+   srsran_ssb_args_t args; ///< Stores initialization arguments
++  uint32_t nid2_exclude;  ///< Bit mask of N_id_2 values the PSS search skips (0: none), to find a second cell on the carrier
+   srsran_ssb_cfg_t  cfg;  ///< Stores last configuration
+ 
+   /// Sampling rate dependent parameters
+diff --git a/lib/src/phy/sync/ssb.c b/lib/src/phy/sync/ssb.c
+index 0102f8c..73446dd 100644
+--- a/lib/src/phy/sync/ssb.c
++++ b/lib/src/phy/sync/ssb.c
+@@ -901,6 +901,9 @@ static int ssb_pss_search(srsran_ssb_t* q,
+ 
+     // Try each N_id_2 sequence
+     for (uint32_t N_id_2 = 0; N_id_2 < SRSRAN_NOF_NID_2_NR; N_id_2++) {
++      if (q->nid2_exclude & (1U << N_id_2)) {
++        continue;
++      }
+       // Steer coarse frequency offset
+       for (int shift = -shift_range; shift <= shift_range; shift += shift_coarse_inc) {
+         // Actual correlation in frequency domain

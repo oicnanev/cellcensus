@@ -1964,6 +1964,33 @@ Changes in this fork, newest last, with the reason for each.
     fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
     Portugal preset and check that LTE, 2G and 5G steps run in order.
 
+67. **5G NR: SIB4 neighbours, second cell per carrier, RSRP offsets** (2026-12-22).
+    *Neighbours*: `nr_scan.py` (with `--si`) reads the `dl-CarrierFreq` of every
+    `interFreqCarrierFreqList` in the SIB4 of the cells it decoded and checks the ones it
+    did not have yet in a further round (at most 3 rounds: the list, its neighbours, theirs),
+    keeping those inside a known NR band and on the synchronisation raster (n78/n77: every
+    96th NR-ARFCN from 600000, so no capture is wasted on a value that cannot be an SSB).
+    The log says `[nr] SIB4 neighbours to check: ...`; `--no-neighbours` turns it off. The
+    web app gets it for free, and the cells found are learned (the list adds every NR-ARFCN
+    that gave a reading). SIB5 (E-UTRA neighbours) is not used. *Second cell per carrier*:
+    `worker/ssb_exclude_nid2.patch` (srsRAN) lets the SSB search skip given N_id_2 values;
+    `nr_ssb_scan -m` searches again without the N_id_2 of the strongest cell (twice at most) and
+    reports the cells it finds under `"others"`, each decoded like the first (MIB, SIB1, SIB2-5);
+    `nr_scan.py` saves each as its own reading (log marker `[2nd cell on this carrier]`;
+    `--single` turns it off). It finds cells whose PCI differs mod 3 (sectors of one site usually
+    do) and are not below the strongest one's PSS correlation noise; two cells with the same PCI
+    mod 3 stay invisible. Tested in the cloud on a synthetic mix (srsRAN's real SIB1 capture plus a
+    generated SSB of PCI 501, 2.7 dB weaker): without `-m` only PCI 500, with `-m` PCI 501 in
+    `others` with its MIB (SFN right); not yet on air. *RSRP offsets*: no calibration reference was
+    available, so the mechanism is there but the table is empty: `vol/helpers/rsrp_offsets_nr.json`
+    (`{"n78": -3.5}`, dB added per band; `nr_scan.py` passes them to `nr_ssb_scan -O`). To
+    measure one: same cell, same place, reference RSRP (phone field-test mode, Securcube) minus the
+    CellCensus RSRP, median over several cells of the band; then write it in the file.
+    **Test checklist (VM, bladeRF)**: 1) `nr_scan.py --si` on the Portugal list: the log must show
+    the SIB4 neighbour rounds (cells already in the list are not repeated) and the total time;
+    2) look for `[2nd cell on this carrier]` lines (count them, and check that the main cell of
+    each carrier is unchanged vs. `--single`); 3) no identifiers in the report.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

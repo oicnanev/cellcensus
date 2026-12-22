@@ -25,6 +25,8 @@
 #include <cstring>
 #include <getopt.h>
 #include <string>
+#include <functional>
+#include <utility>
 #include <vector>
 
 #include "nr_sib1.h"
@@ -44,6 +46,7 @@ struct args_t {
   double      gain        = NAN;    // RX gain used for the capture (dB), for the RSRP in dBm
   double      gain_offset = 62;     // same convention as lte_sib_decoder (srsue's phy.rx_gain_offset)
   bool        verbose     = false;  // -v: SIB1 attempts on stderr
+  bool        multi       = false;  // -m: also look for a second cell on the carrier (another N_id_2)
   bool        si_test     = false;  // -T (self-test): the SI pass accepts the SIB1 itself
   bool        si          = false;  // -2: SIB1 and then the SI messages (SIB2-5...) of the whole capture
   bool        sib1        = false;  // -1: also decode SIB1
@@ -66,6 +69,7 @@ static void usage(const char* prog)
          "  -g DB       RX gain of the capture: adds an RSRP in dBm (rsrp_dbm), with -O\n"
          "  -O DB       gain offset for rsrp_dbm (default 62, as lte_sib_decoder)\n"
          "  -t X        PBCH DMRS correlation threshold (default 0.2, srsRAN's is 0.5)\n"
+         "  -m          after the strongest cell, search again without its N_id_2: a second cell (\"others\") of the carrier\n"
          "  -v          with -1: print every SIB1 attempt (slot, PDCCH DMRS correlation) on stderr\n"
          "  -2          -1 plus the other SI messages (SIB2, 3, 4, 5...): the capture must span the SI periods\n"
          "  -1          also decode SIB1 (phase 2): needs a capture centred on the SSB\n",
@@ -87,7 +91,7 @@ static double nr_arfcn_to_hz(long n)
 static bool parse_args(args_t& a, int argc, char** argv)
 {
   int opt;
-  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:12Tvh")) != -1) {
+  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:12Tmvh")) != -1) {
     switch (opt) {
       case 'i': a.file = optarg; break;
       case 'x': a.fmt = optarg; break;
@@ -105,6 +109,7 @@ static bool parse_args(args_t& a, int argc, char** argv)
       case '1': a.sib1 = true; break;
       case '2': a.sib1 = a.si = true; break;
       case 'T': a.si_test = true; break;
+      case 'm': a.multi = true; break;
       case 'v': a.verbose = true; break;
       default: return false;
     }
@@ -277,96 +282,132 @@ int main(int argc, char** argv)
     return 2;
   }
 
-  const srsran_csi_trs_measurements_t& m = res.measurements;
-  printf("{%s,\"found\":true,\"pci\":%u,\"ssb_idx\":%u,\"half_frame\":%d,"
-         "\"rsrp_dbfs\":%.1f,\"epre_dbfs\":%.1f,\"snr_db\":%.1f,\"cfo_hz\":%.0f,\"t_offset\":%u",
-         head, res.N_id, mib.ssb_idx, mib.hrf ? 1 : 0, m.rsrp_dB, m.epre_dB, m.snr_dB, m.cfo_hz, res.t_offset);
-  if (std::isnormal(a.gain)) {
-    // same convention as lte_sib_decoder: dBFS + 30 (srsRAN's dBm scale) - gain - gain_offset
-    printf(",\"rsrp_dbm\":%.1f", m.rsrp_dB + 30.0 - a.gain - a.gain_offset);
-  }
-  printf(",\"mib\":{\"systemFrameNumber\":%u,\"ssbSubcarrierOffset\":%u,\"dmrsTypeAPosition\":\"pos%d\","
-         "\"controlResourceSetZero\":%u,\"searchSpaceZero\":%u,\"subCarrierSpacingCommon\":\"%s\","
-         "\"cellBarred\":%s,\"intraFreqReselection\":%s}",
-         mib.sfn, mib.ssb_offset, mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3 ? 3 : 2, mib.coreset0_idx,
-         mib.ss0_idx,
-         (mib.scs_common == srsran_subcarrier_spacing_15kHz || mib.scs_common == srsran_subcarrier_spacing_60kHz)
-             ? "scs15or60"
-             : "scs30or120",
-         mib.cell_barred ? "true" : "false", mib.intra_freq_reselection ? "true" : "false");
-  if (a.sib1) {
-    // SIB1 (phase 2). Geometry: the SSB gives the frame timing (t_offset = start of the CP of its first symbol),
-    // the MIB gives CORESET0 / SearchSpace0 / k_SSB; see nr_sib1.h
-    nr_sib1::In in;
-    in.x           = samples.data();
-    in.n           = samples.size();
-    in.fs          = a.srate;
-    in.centre_hz   = a.center;
-    in.scs_ssb_khz = a.scs_khz;
-    in.scs_c_khz   = mib.scs_common == srsran_subcarrier_spacing_15kHz ? 15 : 30;
-    in.ssb_sc0_hz  = a.ssb_freq - 120.0 * a.scs_khz * 1e3;
-    in.pci         = res.N_id;
-    in.ssb_idx     = mib.ssb_idx;
-    in.k_ssb       = mib.ssb_offset;
-    in.cs0_idx     = mib.coreset0_idx;
-    in.ss0_idx     = mib.ss0_idx;
-    in.typeA_pos3  = mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3;
-    in.sfn         = mib.sfn;
-    in.cfo_hz      = m.cfo_hz;
-    in.verbose     = a.verbose;
-    in.si          = a.si;
-    in.si_test     = a.si_test;
-    in.frame_start = nr_sib1::frame_start_from_ssb(res.t_offset, ssb.l_first[mib.ssb_idx], mib.hrf, a.scs_khz, a.srate);
-    nr_sib1::Out o;
-    {
-      nr_sib1::Decoder dec(in);
-      dec.run(o);
-    }
-    // srsRAN's JSON writer leaves "{{" where a CHOICE (setup) has no name: make it valid JSON
-    auto fixj = [](std::string j) {
-      for (size_t p = 0; (p = j.find("{{", p)) != std::string::npos;) {
-        j.replace(p, 2, "{\"setup\":{");
-        p += 11;
+  // a second cell on the carrier: search again without the N_id_2 of the first one (cells of one site usually
+  // differ in PCI mod 3), decode its MIB; each is reported like the first, in "others"
+  std::vector<std::pair<srsran_ssb_search_res_t, srsran_mib_nr_t> > others;
+  if (a.multi) {
+    ssb.nid2_exclude = 1U << (res.N_id % 3);
+    for (int k = 0; k < 2; k++) {
+      srsran_ssb_search_res_t r2 = {};
+      if (srsran_ssb_search(&ssb, samples.data(), (uint32_t)samples.size(), &r2) < SRSRAN_SUCCESS || !r2.pbch_msg.crc) {
+        break;
       }
-      return j;
-    };
-    if (o.ok) {
-      std::string j = fixj(o.json);
-      printf(",\"sib1\":{\"ok\":true,\"mcc\":\"%s\",\"mnc\":\"%s\",\"tac\":%s,\"nci\":%lld,\"gnb\":%lld,"
-             "\"sfn\":%u,\"slot\":%u,\"geometry\":\"%s\",\"message\":%s}",
-             o.mcc.c_str(), o.mnc.c_str(), o.tac >= 0 ? std::to_string(o.tac).c_str() : "null", (long long)o.nci, (long long)(o.nci >> 12), o.sfn, o.slot,
-             o.geometry.c_str(), j.c_str());
-      if (a.si) {
-        printf(",\"si_sched\":[");
-        for (size_t i = 0; i < o.si_sched.size(); i++) {
-          printf("%s{\"periodicity_frames\":%u,\"broadcasting\":%s,\"sibs\":[", i ? "," : "", o.si_sched[i].periodicity,
-                 o.si_sched[i].broadcasting ? "true" : "false");
-          for (size_t j2 = 0; j2 < o.si_sched[i].sibs.size(); j2++) {
-            printf("%s\"%s\"", j2 ? "," : "", o.si_sched[i].sibs[j2].c_str());
-          }
-          printf("]}");
-        }
-        printf("],\"si_window_slots\":%u,\"si_search_space\":%d,", o.si_win_slots, o.si_ss_id);
-        if (o.si_ss.valid) {
-          printf("\"si_ss\":{\"period\":%u,\"offset\":%u,\"duration\":%u,\"symbols\":%u,\"cand\":[%u,%u,%u,%u,%u]},", o.si_ss.period,
-                 o.si_ss.offset, o.si_ss.duration, o.si_ss.symbols, o.si_ss.cand[0], o.si_ss.cand[1], o.si_ss.cand[2],
-                 o.si_ss.cand[3], o.si_ss.cand[4]);
-        }
-        printf("\"si_tries\":%u,\"si\":[", o.si_tries);
-        for (size_t i = 0; i < o.si.size(); i++) {
-          printf("%s{\"sfn\":%u,\"slot\":%u,\"items\":[", i ? "," : "", o.si[i].sfn, o.si[i].slot);
-          for (size_t j2 = 0; j2 < o.si[i].items.size(); j2++) {
-            printf("%s%s", j2 ? "," : "", fixj(o.si[i].items[j2]).c_str());
-          }
-          printf("]}");
-        }
-        printf("]");
+      srsran_mib_nr_t mib2 = {};
+      if (srsran_pbch_msg_nr_mib_unpack(&r2.pbch_msg, &mib2) < SRSRAN_SUCCESS) {
+        break;
       }
-    } else {
-      printf(",\"sib1\":{\"ok\":false,\"why\":\"%s\",\"tries\":%u}", o.why.c_str(), o.tries);
+      others.push_back(std::make_pair(r2, mib2));
+      ssb.nid2_exclude |= 1U << (r2.N_id % 3);
     }
+    ssb.nid2_exclude = 0;
   }
-  printf("}\n");
+
+  std::function<void(const srsran_ssb_search_res_t&, const srsran_mib_nr_t&, bool)> emit;
+  emit = [&](const srsran_ssb_search_res_t& res, const srsran_mib_nr_t& mib, bool primary) {
+    const srsran_csi_trs_measurements_t& m = res.measurements;
+    printf("{%s,\"found\":true,\"pci\":%u,\"ssb_idx\":%u,\"half_frame\":%d,"
+           "\"rsrp_dbfs\":%.1f,\"epre_dbfs\":%.1f,\"snr_db\":%.1f,\"cfo_hz\":%.0f,\"t_offset\":%u",
+           head, res.N_id, mib.ssb_idx, mib.hrf ? 1 : 0, m.rsrp_dB, m.epre_dB, m.snr_dB, m.cfo_hz, res.t_offset);
+    if (std::isnormal(a.gain)) {
+      // same convention as lte_sib_decoder: dBFS + 30 (srsRAN's dBm scale) - gain - gain_offset
+      printf(",\"rsrp_dbm\":%.1f", m.rsrp_dB + 30.0 - a.gain - a.gain_offset);
+    }
+    printf(",\"mib\":{\"systemFrameNumber\":%u,\"ssbSubcarrierOffset\":%u,\"dmrsTypeAPosition\":\"pos%d\","
+           "\"controlResourceSetZero\":%u,\"searchSpaceZero\":%u,\"subCarrierSpacingCommon\":\"%s\","
+           "\"cellBarred\":%s,\"intraFreqReselection\":%s}",
+           mib.sfn, mib.ssb_offset, mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3 ? 3 : 2, mib.coreset0_idx,
+           mib.ss0_idx,
+           (mib.scs_common == srsran_subcarrier_spacing_15kHz || mib.scs_common == srsran_subcarrier_spacing_60kHz)
+               ? "scs15or60"
+               : "scs30or120",
+           mib.cell_barred ? "true" : "false", mib.intra_freq_reselection ? "true" : "false");
+    if (a.sib1) {
+      // SIB1 (phase 2). Geometry: the SSB gives the frame timing (t_offset = start of the CP of its first symbol),
+      // the MIB gives CORESET0 / SearchSpace0 / k_SSB; see nr_sib1.h
+      nr_sib1::In in;
+      in.x           = samples.data();
+      in.n           = samples.size();
+      in.fs          = a.srate;
+      in.centre_hz   = a.center;
+      in.scs_ssb_khz = a.scs_khz;
+      in.scs_c_khz   = mib.scs_common == srsran_subcarrier_spacing_15kHz ? 15 : 30;
+      in.ssb_sc0_hz  = a.ssb_freq - 120.0 * a.scs_khz * 1e3;
+      in.pci         = res.N_id;
+      in.ssb_idx     = mib.ssb_idx;
+      in.k_ssb       = mib.ssb_offset;
+      in.cs0_idx     = mib.coreset0_idx;
+      in.ss0_idx     = mib.ss0_idx;
+      in.typeA_pos3  = mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3;
+      in.sfn         = mib.sfn;
+      in.cfo_hz      = m.cfo_hz;
+      in.verbose     = a.verbose;
+      in.si          = a.si;
+      in.si_test     = a.si_test;
+      in.frame_start = nr_sib1::frame_start_from_ssb(res.t_offset, ssb.l_first[mib.ssb_idx], mib.hrf, a.scs_khz, a.srate);
+      nr_sib1::Out o;
+      {
+        nr_sib1::Decoder dec(in);
+        dec.run(o);
+      }
+      // srsRAN's JSON writer leaves "{{" where a CHOICE (setup) has no name: make it valid JSON
+      auto fixj = [](std::string j) {
+        for (size_t p = 0; (p = j.find("{{", p)) != std::string::npos;) {
+          j.replace(p, 2, "{\"setup\":{");
+          p += 11;
+        }
+        return j;
+      };
+      if (o.ok) {
+        std::string j = fixj(o.json);
+        printf(",\"sib1\":{\"ok\":true,\"mcc\":\"%s\",\"mnc\":\"%s\",\"tac\":%s,\"nci\":%lld,\"gnb\":%lld,"
+               "\"sfn\":%u,\"slot\":%u,\"geometry\":\"%s\",\"message\":%s}",
+               o.mcc.c_str(), o.mnc.c_str(), o.tac >= 0 ? std::to_string(o.tac).c_str() : "null", (long long)o.nci, (long long)(o.nci >> 12), o.sfn, o.slot,
+               o.geometry.c_str(), j.c_str());
+        if (a.si) {
+          printf(",\"si_sched\":[");
+          for (size_t i = 0; i < o.si_sched.size(); i++) {
+            printf("%s{\"periodicity_frames\":%u,\"broadcasting\":%s,\"sibs\":[", i ? "," : "", o.si_sched[i].periodicity,
+                   o.si_sched[i].broadcasting ? "true" : "false");
+            for (size_t j2 = 0; j2 < o.si_sched[i].sibs.size(); j2++) {
+              printf("%s\"%s\"", j2 ? "," : "", o.si_sched[i].sibs[j2].c_str());
+            }
+            printf("]}");
+          }
+          printf("],\"si_window_slots\":%u,\"si_search_space\":%d,", o.si_win_slots, o.si_ss_id);
+          if (o.si_ss.valid) {
+            printf("\"si_ss\":{\"period\":%u,\"offset\":%u,\"duration\":%u,\"symbols\":%u,\"cand\":[%u,%u,%u,%u,%u]},", o.si_ss.period,
+                   o.si_ss.offset, o.si_ss.duration, o.si_ss.symbols, o.si_ss.cand[0], o.si_ss.cand[1], o.si_ss.cand[2],
+                   o.si_ss.cand[3], o.si_ss.cand[4]);
+          }
+          printf("\"si_tries\":%u,\"si\":[", o.si_tries);
+          for (size_t i = 0; i < o.si.size(); i++) {
+            printf("%s{\"sfn\":%u,\"slot\":%u,\"items\":[", i ? "," : "", o.si[i].sfn, o.si[i].slot);
+            for (size_t j2 = 0; j2 < o.si[i].items.size(); j2++) {
+              printf("%s%s", j2 ? "," : "", fixj(o.si[i].items[j2]).c_str());
+            }
+            printf("]}");
+          }
+          printf("]");
+        }
+      } else {
+        printf(",\"sib1\":{\"ok\":false,\"why\":\"%s\",\"tries\":%u}", o.why.c_str(), o.tries);
+      }
+    }
+  if (primary && !others.empty()) {
+    printf(",\"others\":[");
+    for (size_t i = 0; i < others.size(); i++) {
+      if (i) {
+        printf(",");
+      }
+      emit(others[i].first, others[i].second, false);
+    }
+    printf("]");
+  }
+  printf("}");
+  };
+  emit(res, mib, true);
+  printf("\n");
   srsran_ssb_free(&ssb);
   return 0;
+
 }
