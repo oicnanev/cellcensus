@@ -494,7 +494,7 @@ inline bool Decoder::run(Out& out)
     // timing hypotheses: t_offset as srsRAN defines it (start of the CP), or one CP earlier / later
     const double cp_n = 144.0 * sz_ / 2048.0;
     for (double dt : {0.0, -cp_n, cp_n}) {
-    for (int k = -2; k < 64; k++) {
+    for (int k = -64; k < 64; k++) { // frames before the SSB's one as well: the SSB can come late in the capture
       const double fs_k = in_.frame_start + dt + k * frame_len;
       if (fs_k < 0 || fs_k + frame_len > (double)in_.n + slot_len) {
         continue;

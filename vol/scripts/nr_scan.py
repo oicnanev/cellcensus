@@ -273,14 +273,14 @@ def main():
     p.add_argument("-K", "--list", default=DEFAULT_LIST, help="NR-ARFCN list (default helpers/earfcns/nr_portugal.txt)")
     p.add_argument("--arfcns", help="comma separated NR-ARFCN of the SSBs (instead of the list)")
     p.add_argument("--gain", type=float, help="bladeRF gain (default: 15 below 1 GHz, 40 up to 3 GHz, 50 above)")
-    p.add_argument("--secs", type=float, help="capture length (default 0.06 s; 0.12 s with --sib1: SIB1 comes every "
-                                              "20 ms in every other frame, and the SSB of a weak cell needs repeats)")
+    p.add_argument("--secs", type=float, help="capture length (default 0.06 s; 0.34 s with --sib1: some cells send SIB1 only every 160 ms, "
+                                              "and the decoder needs one full period plus margin)")
     p.add_argument("--ppm", type=float, default=0.0, help="SDR clock error (positive tunes higher)")
     p.add_argument("-R", "--readings-db", default="/vol/output/readings.sqlite")
     p.add_argument("-L", "--location-file", default=location.LOCATION_FILE)
     p.add_argument("--keep", help="directory where the captures are kept (offline experiments); they hold no "
                                   "identifying data but are large (~7 MB)")
-    p.add_argument("--sib1", action="store_true", help="also decode SIB1 (PLMN, TAC, NCI): one 0.17 s capture per SSB")
+    p.add_argument("--sib1", action="store_true", help="also decode SIB1 (PLMN, TAC, NCI): one 0.4 s capture per SSB")
     p.add_argument("--dry-run", action="store_true", help="print the capture plan and exit")
     p.add_argument("--file", help="analyse this capture (int16 I/Q, 30.72 MSPS) instead of recording")
     p.add_argument("--arfcn", type=int, help="with --file: the SSB NR-ARFCN")
@@ -297,7 +297,7 @@ def main():
     arfcns = [int(x) for x in a.arfcns.split(",")] if a.arfcns else read_list(a.list)
     plan = plan_sib1(arfcns) if a.sib1 else plan_captures(arfcns)
     if a.secs is None:
-        a.secs = 0.12 if a.sib1 else 0.06
+        a.secs = 0.34 if a.sib1 else 0.06
     for centre, g, ns in plan:
         print("[nr] capture at %.2f MHz, gain %s: %s" % (centre / 1e6, a.gain if a.gain is not None else g, " ".join(
             "%d (%.2f MHz %s)" % (n, nr_arfcn_to_hz(n) / 1e6, band_of(nr_arfcn_to_hz(n))) for n in ns)), flush=True)

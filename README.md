@@ -1718,8 +1718,8 @@ Changes in this fork, newest last, with the reason for each.
       (= NCI, 36 bit), `enb_id` (= NCI >> 12), `cell_id` (= NCI & 0xfff), `cgi`
       (`MCC-MNC-NCI`) and the `sib1` JSON. srsRAN's JSON writer leaves `{{` where
       a choice has no name: it is rewritten as `{"setup":{`.
-    - `nr_scan.py --sib1`: **one capture per SSB** (0.12 s after the 50 ms
-      settling), centred 2.52 MHz below the SSB: CORESET0 (up to 17.3 MHz, mostly
+    - `nr_scan.py --sib1`: **one capture per SSB** (0.34 s after the 50 ms
+      settling; see below why), centred 2.52 MHz below the SSB: CORESET0 (up to 17.3 MHz, mostly
       below the SSB) then lies inside the +-13.8 MHz usable at 30.72 MSPS and the
       SDR's DC spike stays out of the PSS/SSS. Without `--sib1` nothing changes.
 
@@ -1759,6 +1759,14 @@ Changes in this fork, newest last, with the reason for each.
 
     `nr_ssb_scan -1 -v` prints every SIB1 attempt on stderr (slot, SFN, first symbol, best PDCCH DMRS
     correlation, DCIs found, PDSCH CRC): ~1.0 = a real PDCCH was demodulated, ~0.2-0.3 = noise.
+
+    **Why 0.34 s:** the `-v` diagnostics showed that several cells (n1, one n78) send
+    the SIB1 PDCCH only every 160 ms (SFN multiple of 16; another n78 cell every
+    40 ms), not every 20 ms as the SS0 table allows. A 120 ms capture then often
+    holds no SIB1 at all, and the decoder also looked only forward from the SSB's
+    frame. Now it looks at every frame of the capture, before and after the SSB, and
+    `--sib1` captures 0.34 s (on air: 431070 SIB1 3 of 4, 641376 2 of 4 at that
+    length, against 0 of 3 and 1 of 3 at 0.12 s).
 
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
