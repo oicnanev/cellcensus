@@ -66,6 +66,13 @@ RUN g++ -O2 -std=c++14 -I/usr/local/include -I/srsRAN_4G/build/lib/include \
       -Wl,--start-group -lrrc_asn1 -lasn1_utils -lsrsran_phy -lsrsran_common -lsrslog -Wl,--end-group \
       -lsrsran_rf -lfftw3f -lmbedcrypto -lpthread -lm
 
+# nr_ssb_scan: 5G NR SSB search + MIB on a capture (phase 1 of NR support, vol/scripts/nr_scan.py)
+COPY sib_decoder/nr_ssb_scan.cc /srsRAN_4G/sib_decoder/
+RUN g++ -O2 -std=c++14 -I/usr/local/include -I/srsRAN_4G/build/lib/include \
+      /srsRAN_4G/sib_decoder/nr_ssb_scan.cc -o /usr/bin/nr_ssb_scan -L/usr/local/lib \
+      -Wl,--start-group -lsrsran_phy -lsrsran_common -Wl,--end-group \
+      -lfftw3f -lmbedcrypto -lpthread -lm
+
 # gsm_decoder: GSM BCCH decoder for wide captures (C++ port of vol/scripts/gsm_decode.py)
 COPY sib_decoder/gsm_decoder.cc /srsRAN_4G/sib_decoder/
 RUN g++ -O3 -std=c++14 /srsRAN_4G/sib_decoder/gsm_decoder.cc -o /usr/bin/gsm_decoder -lfftw3f -lpthread -lm

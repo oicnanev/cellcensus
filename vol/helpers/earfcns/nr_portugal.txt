@@ -1,0 +1,22 @@
+# 5G NR SSB positions (NR-ARFCN on the global raster = absoluteFrequencySSB) seen in Portugal,
+# for vol/scripts/nr_scan.py. One per line: NR-ARFCN, band, frequency, then a comment.
+#
+# Source: the cells that a commercial drive-test unit measured in one day around Lisbon
+# (2026-12-21; cell identities and locations are not kept here), plus the carriers that
+# decoded SIB4/SIB5 advertise. They are all on the SSB raster (GSCN), checked by hand:
+# n78 3000 + k*1.44 MHz, n28/n1/n3 1.2 MHz*N + 50 kHz*M.
+# Rare ones (seen in <10 measurements) are marked "rare": they may be test or foreign cells.
+#
+# NR-ARFCN band   MHz
+152690    n28     763.45   # rare
+154570    n28     772.85
+156510    n28     782.55   # rare
+156750    n28     783.75
+373230    n3      1866.15  # rare
+431070    n1      2155.35
+432290    n1      2161.45  # rare
+636576    n78     3548.64  # rare
+637632    n78     3564.48
+640704    n78     3610.56  # rare
+641376    n78     3620.64
+648480    n78     3727.20

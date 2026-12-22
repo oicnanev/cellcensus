@@ -1620,6 +1620,45 @@ Changes in this fork, newest last, with the reason for each.
     default (the web app labels 61.44 as a test). Changing the rate also
     reopens the board, which dropped it once (the first open after the switch).
 
+63. **5G NR, phase 1: SSB + MIB with the bladeRF** (2026-12-22). Goal (agreed
+    2026-12-21): decode 5G NR cells like the 4G ones, in three phases: (1) SSB
+    search, PCI, RSRP, real MIB; (2) SIB1 (PLMN, TAC, NCI) via PDCCH/PDSCH with
+    SI-RNTI; (3) SI messages (SIB2-5). Only the bladeRF can do it (a 3.5 GHz SSB
+    is 7.2 MHz wide, plus the CORESET0 later), the HackRF cannot.
+    - `worker/sib_decoder/nr_ssb_scan.cc` (built into the image as `nr_ssb_scan`)
+      runs srsRAN's `srsran_ssb_search` on a baseband file and prints one JSON
+      line (PCI, SSB index, RSRP/EPRE in dBFS, SNR, CFO, MIB). Exit 0 found,
+      2 none, 1 error. When the SSB raster does not fall on the subcarrier grid
+      (below 3 GHz: 1.2 MHz*N + 50 kHz*M) it rotates the samples digitally.
+    - `vol/scripts/nr_scan.py` records one 30.72 MSPS capture per group of SSBs
+      within ~25 MHz (one `bladeRF-cli` session for all, or the open
+      `lte_sib_decoder` with `rec`; SIGINT to stop), runs `nr_ssb_scan` on each
+      and saves a reading per cell: `rat='NR'`, SSB NR-ARFCN in `earfcn`, PCI,
+      RSRP, MIB as JSON. The capture centre is tuned so that the first SSB sits
+      exactly on the subcarrier grid.
+    - Seed list `vol/helpers/earfcns/nr_portugal.txt` (12 SSB NR-ARFCN of n28, n3,
+      n1, n78; no cell identities). A full GSCN sweep comes later.
+    - RSRP in dBm is an approximation (`dBFS + 30 - gain - 62`, like the 4G
+      path): to be calibrated against another scanner at the same place.
+    - Tested in the cloud without SDR: srsRAN's real n78 capture (PCI 500, SFN
+      978) gives the reference result; converted to a bladeRF-like 30.72 MSPS int16
+      capture with noise and CFO up to +-20 kHz it is still found at SNR 0 dB;
+      pure noise and an SSB outside the capture give no cell / an error;
+      `nr_scan.py` end to end with a fake `bladeRF-cli`. Not yet tested on air.
+    - Known caveat: with a large digital rotation the reported CFO can be off by
+      a few kHz although the MIB still decodes; the capture centre is tuned to
+      avoid the rotation for the first SSB of a group.
+
+    **Phase 1 test checklist (VM, bladeRF connected, outside any other scan):**
+    1. `docker compose build` (builds `nr_ssb_scan`); `docker compose run --rm worker`.
+    2. `python3 scripts/nr_scan.py --dry-run` prints the capture plan (7 captures).
+    3. `python3 scripts/nr_scan.py --arfcns 641376 --gain 50 -R /tmp/nr.sqlite` (n78,
+       3620.64 MHz): expect `PCI ..., SFN ..., CORESET0 ..., SS0 ...` in ~10 s.
+       No cell: try `--gain 40` and `60`, and `--keep /tmp/nr` to keep the capture.
+    4. The whole list: `python3 scripts/nr_scan.py -R /tmp/nr.sqlite`; compare PCIs
+       and RSRP with the other scanner at the same place.
+    5. Paste the output (the `[nr]` lines) back; do not commit the readings.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
