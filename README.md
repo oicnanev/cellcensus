@@ -2019,8 +2019,12 @@ Changes in this fork, newest last, with the reason for each.
     the 5G step, by the user's choice (a same-run LTE check would switch the bladeRF
     between decoder modes). Tested in the cloud with a synthetic NR SIB5 (names checked
     against srsRAN's ASN.1 JSON writer); to see it on air a cell must broadcast a SIB5
-    (so far the Portuguese cells we decoded did not always, check the Known EARFCNs
-    panel after a 5G run: LTE carriers marked `5G SIB5`).
+    (checked on air, VM, 2026-12-22: of the cells with SIB1, three
+    carriers emit SIB5 (2 of them list the same four LTE EARFCNs in B1/B3/B7/B20, one a
+    neighbouring set), one does not announce it. The SIB5 holds no band or PLMN, only
+    per-carrier EARFCN, bandwidth, priority and thresholds. All 8 EARFCNs it names were already in
+    the Portugal list and read by LTE scans, so nothing new was learned yet; the panel
+    shows `5G SIB5` on them).
 
 69. **Long capture for SIBs that did not arrive** (2026-12-22). With `--si` the first
     capture is 1.3 s (SI periods up to 128 frames). If the SIB1 says that a SIB is
