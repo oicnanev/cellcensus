@@ -2000,7 +2000,9 @@ Changes in this fork, newest last, with the reason for each.
     captures with 0.2 in the SIB1 pass: 9/10, the four that decoded before are byte-identical, +0.5-0.8 s on
     the failing ones (found by the VM session on a temporary copy). Now `args.pdcch_dmrs_corr_thr = 0.2` at
     initialisation (`nr_sib1.h`), for SIB1 and SI. Still the DCI CRC that accepts or rejects a candidate.
-    Not yet re-measured on air (rebuild, then the list with `--si`: expect more SIB1 on weak cells).
+    **Confirmed on air (VM, 2 full lists with `--si`)**: every cell found gave SIB1 and every announced SIB
+    (5/5 and 7/7, 641376 at SNR -3.9 and 1.8 dB included), 71.3 s and 75.7 s (was 69.7 s, +2-6 s), and no false
+    SIB1: PLMN, TAC and NCI identical for the same cell across runs, no NCI on two PCIs.
     **Test checklist (VM, bladeRF)**: 1) `nr_scan.py --si` on the Portugal list: the log must show
     the SIB4 neighbour rounds (cells already in the list are not repeated) and the total time;
     2) look for `[additional cell N on this carrier]` lines (count them, and check that the main cell of
