@@ -424,7 +424,7 @@ def main():
                                       arfcn, band_of(nr_arfcn_to_hz(arfcn)), nr_arfcn_to_hz(arfcn) / 1e6, res["pci"],
                                       res["ssb_idx"], res.get("rsrp_dbm", "?"), res["snr_db"], res["cfo_hz"],
                                       m["systemFrameNumber"], m["controlResourceSetZero"], m["searchSpaceZero"],
-                                      " (BARRED)" if m["cellBarred"] else "", "  [2nd cell on this carrier]" if k else ""), flush=True)
+                                      " (BARRED)" if m["cellBarred"] else "", "  [additional cell %d on this carrier]" % k if k else ""), flush=True)
                             s1 = res.get("sib1")
                             if s1 and s1.get("ok"):
                                 print("[nr]   SIB1: PLMN %s-%s, TAC %s, NCI %d (gNB %d, cell %d)  [%s]" % (

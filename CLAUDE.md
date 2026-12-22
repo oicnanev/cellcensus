@@ -363,7 +363,7 @@ cannot be tested end-to-end without it.
     **Web app tech badge done 2026-12-22** (README 65): Tech column 5G/4G/2G badge, B20/n78/GSM900 band
     notation, Technology filter, default sort tech first (5G first). **Web app NR scans** written 2026-12-22 (README 66: mode "5G only" + "Also 5G",
     known + learned list, `nr_scan.py --si`), tested in the VM 2026-12-22 (5G only 65 s; preset + 2G + 5G 183 s); BW column for NR from the SIB1 carrierBandwidth (old readings back-filled on DB open; not yet seen on air).
-    **2026-12-22 (README 67), written, NOT yet tested on air**: SIB4 neighbour rounds in nr_scan.py, second cell per
+    **2026-12-22 (README 67), tested on air (VM; 641376 strongest cell once without SIB1, to investigate)**: SIB4 neighbour rounds in nr_scan.py, second cell per
     carrier (`nr_ssb_scan -m`, `worker/ssb_exclude_nid2.patch`, `--single` to disable), per-band RSRP offsets table
     (`vol/helpers/rsrp_offsets_nr.json`, empty). PR #1 merged into main on 2026-12-22.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
