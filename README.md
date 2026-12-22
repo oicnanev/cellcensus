@@ -1649,6 +1649,20 @@ Changes in this fork, newest last, with the reason for each.
       a few kHz although the MIB still decodes; the capture centre is tuned to
       avoid the rotation for the first SSB of a group.
 
+    - **First test on air (2026-12-22, VM + bladeRF, antennas for <=2.7 GHz):** the
+      whole seed list (12 SSB, 7 captures) takes 5 s to analyse and found MIBs
+      (PCI, SFN, CORESET0, SearchSpace0) in n28, n1 and n78. The cells it found
+      are the same ones (PCI and carrier) that a commercial drive-test unit
+      measured at the same spot the day before, including two co-channel n78
+      sectors found in different runs (only the strongest per capture is
+      returned). Not found here: 9 of the 12 carriers; three of them were seen
+      by the other unit at the same spot (one n28 at about -83 dBm, two n78 at
+      about -95 dBm), so those are real misses to investigate (antenna for 3.5
+      GHz, SSB at the capture edge, repeated tries), the others had no cell at
+      all in its measurements here. RSRP in dBm differs from the other unit by
+      about -10 / +5 dB depending on the band: the gain offset needs a per-band
+      calibration. n78 gain 40, 50 and 60 made no difference to the cells found.
+
     **Phase 1 test checklist (VM, bladeRF connected, outside any other scan):**
     1. `docker compose build` (builds `nr_ssb_scan`); `docker compose run --rm worker`.
     2. `python3 scripts/nr_scan.py --dry-run` prints the capture plan (7 captures).
