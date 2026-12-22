@@ -1776,6 +1776,36 @@ Changes in this fork, newest last, with the reason for each.
     `nr_scan.py` uses `time.monotonic()` (chronyd stepped the VM clock by 553 s in
     the middle of one run).
 
+    **Phase 3 (SIB2-5), written 2026-12-22, validated only offline.** `nr_ssb_scan -2`
+    (`nr_scan.py --si`, capture `--si-secs`, default 1.3 s) = SIB1 as before, then a
+    second pass over the same capture with the geometry that decoded the SIB1
+    (unit of k_SSB, timing hypothesis, UL BWP size): every SearchSpace0 occasion of
+    the capture is tried and each DCI with the SI indicator set is decoded as a
+    `BCCH-DL-SCH` message with `systemInformation`. All SIBs (2, 3, 4, 5, 6...)
+    of every message are kept, the first copy of each combination. Decisions:
+    - the SI window of each message is *not* computed: with one hypothesis per
+      occasion trying all of them costs milliseconds, and it avoids getting the
+      window formula of TS 38.331 5.2.2.3.2 wrong (the SIB1's `si-WindowLength`
+      and periodicities are only reported, with what is announced vs. found);
+    - only `searchSpaceOtherSystemInformation = 0` (= the SS0 occasions, TS 38.213
+      13) is implemented; a cell announcing another search space is reported
+      (`si_search_space`) and probably gives nothing;
+    - over a second the sample clock error moves the slots by about a CP: if
+      fewer SI messages than announced are found, the frame length is stretched by
+      +-CFO/carrier and the pass repeated (bladeRF: LO and sample clock share one
+      reference). The SIB1 search now covers the whole capture too;
+    - SI periods are 8-512 frames: 1.3 s covers up to rf128. A message with a
+      longer period (often SIB4/5/6...) needs `--si-secs` 2.6 or 5.2 (~0.25 GB of
+      RAM per second in `nr_ssb_scan`, which reads the capture as complex float);
+    - readings: `sib2`..`sib9` columns of the readings DB with the SIB as JSON
+      (names as in the ASN.1 module).
+    Cloud checks: the SI loop runs on the srsRAN SIB1 vector with `-2 -T`
+    (`-T`: the SI pass accepts the SIB1 itself, so it finds it again through the
+    new code path: 4 tries, 1 message), and a synthetic SystemInformation
+    (sib2 + sib3) packs, unpacks, becomes JSON and is not stored twice. There is
+    no real SI capture in the cloud: whether the SI DCI/PDSCH decode on air is the
+    VM's job (checklist below).
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).
@@ -1790,6 +1820,18 @@ Changes in this fork, newest last, with the reason for each.
     4. Same for the other decoded cells (n28 154570 and 156750, n1 431070, n78
        641376); then the whole list with `--sib1`.
     5. Paste the output back; do not commit readings, PCIs, TACs or NCIs.
+
+    **Phase 3 test checklist (VM, bladeRF connected):**
+    1. `git pull`, `docker compose build` (only the last layers).
+    2. `python3 scripts/nr_scan.py --si --arfcns 648480 -R /tmp/nr.sqlite --keep /tmp/nr`
+       (1.3 s capture): expect the SIB1 line and `SI: got sib2 sib3 ...; announced
+       ... (sib2 every N fr, ...)`. Report got vs announced per cell.
+    3. For a cell where an announced SIB is missing: re-run `nr_ssb_scan -2 -v` on
+       the kept capture and paste the `try`/`DCI`/`PDSCH` lines of the SI pass
+       (SI DCIs have `sii=1`); also try `--si-secs 2.6` (SIB with a long period).
+    4. Whole list with `--si`: time, cells, SIB1 and SIB2-5 per cell (no TACs/NCIs).
+    5. `sqlite3 /tmp/nr.sqlite 'select earfcn, sib2 is not null, sib3 is not null,
+       sib4 is not null, sib5 is not null from readings'` to check the DB columns.
 
 ### Known limitations
 

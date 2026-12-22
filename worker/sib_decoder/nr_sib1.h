@@ -62,6 +62,20 @@ struct In {
   int         force_slot = -1;        // self-test: only this slot of the frame, first symbol 0
   double      force_k_unit_hz = 0;    // self-test: use this unit for k_SSB instead of trying 15 kHz and scs_c
   bool        verbose = false;
+  bool        si = false;             // after SIB1: collect the SI messages (SIB2-5...) of the whole capture
+  bool        si_test = false;        // self-test: run the SI loop on SIB1 itself (SI indicator 0, accepts a SIB1 message)
+};
+
+struct SiSched {            // one SchedulingInfo of the SIB1
+  uint32_t                 periodicity = 0; // frames
+  bool                     broadcasting = true;
+  std::vector<std::string> sibs;
+};
+
+struct SiMsg {              // one decoded SystemInformation message
+  uint32_t                 sfn = 0, slot = 0;
+  std::vector<std::string> types;           // "sib2", "sib3", ...
+  std::vector<std::string> items;           // one JSON object per SIB: {"sib2":{...}}
 };
 
 struct Out {
@@ -72,6 +86,11 @@ struct Out {
   int64_t     tac = -1, nci = -1;
   uint32_t    sfn = 0, slot = 0, first_sym = 0, tries = 0;
   std::string geometry;      // which hypothesis worked
+  std::vector<SiSched> si_sched;     // from the SIB1
+  uint32_t             si_win_slots = 0;
+  int                  si_ss_id = 0; // searchSpaceOtherSystemInformation (only 0 = the SS0 occasions is implemented)
+  std::vector<SiMsg>   si;
+  uint32_t             si_tries = 0;
 };
 
 // bits of a fixed_bitstring (MSB first) as a number; srsRAN's to_number() computes ptr[i] << (i * 8u) in int, which
@@ -136,6 +155,11 @@ private:
   bool                    sb_ok_ = false;
   cf_t*                   saved_sf_ = nullptr;
   uint32_t sz_ = 0, N_ = 0, nrb_ = 0, r0_ = 2, sfn_dbg_ = 0;
+  bool     si_stage_ = false; // second pass (SI messages) after SIB1 is known
+  uint32_t want_sii_ = 0;   // system information indicator of the DCI to decode: 0 SIB1, 1 other SI
+  int      only_ul_ = -1;   // >= 0: only this UL BWP size hypothesis (known after SIB1)
+  int      good_ul_ = 0;
+  double   cur_dt_ = 0;
   int      mu_ = 1;
 
   void cleanup();
@@ -145,6 +169,8 @@ private:
   bool try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carrier_nr_t& carrier, uint32_t slot_n, uint32_t first_sym,
                        int64_t s0, double f0);
   bool decode_sib1(Out& out, const uint8_t* payload, uint32_t nbytes);
+  bool decode_si_msg(Out& out, const uint8_t* payload, uint32_t nbytes, uint32_t sfn, uint32_t slot);
+  void run_si(Out& out, const Cs0& cs, double f0, double unit, double dt, uint32_t first_sym, uint32_t n0, uint32_t parity);
 };
 
 inline void Decoder::cleanup()
@@ -241,6 +267,26 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
   s.erase(std::remove(s.begin(), s.end(), ' '), s.end());
   out.json = s;
   const auto& sib1 = msg.msg.c1().sib_type1();
+  if (sib1.si_sched_info_present) {
+    const auto& si = sib1.si_sched_info;
+    out.si_win_slots = si.si_win_len.to_number() ; // (the window length is in slots)
+    for (uint32_t i = 0; i < si.sched_info_list.size(); i++) {
+      const auto& sc = si.sched_info_list[i];
+      SiSched    e;
+      e.periodicity  = sc.si_periodicity.to_number();
+      e.broadcasting = sc.si_broadcast_status == asn1::rrc_nr::sched_info_s::si_broadcast_status_opts::broadcasting;
+      for (uint32_t j = 0; j < sc.sib_map_info.size(); j++) {
+        e.sibs.push_back(sc.sib_map_info[j].type.to_string());
+      }
+      out.si_sched.push_back(e);
+    }
+  }
+  if (sib1.serving_cell_cfg_common_present) {
+    const auto& pc = sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdcch_cfg_common;
+    if (pc.type() == asn1::setup_release_opts::setup && pc.setup().search_space_other_sys_info_present) {
+      out.si_ss_id = pc.setup().search_space_other_sys_info;
+    }
+  }
   if (sib1.cell_access_related_info.plmn_id_list.size() > 0) {
     const auto& p = sib1.cell_access_related_info.plmn_id_list[0];
     if (p.plmn_id_list.size() > 0) {
@@ -251,6 +297,53 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
     if (p.tac_present) out.tac = bits_to_number(p.tac);
     out.nci = bits_to_number(p.cell_id);
   }
+  return true;
+}
+
+inline bool Decoder::decode_si_msg(Out& out, const uint8_t* payload, uint32_t nbytes, uint32_t sfn, uint32_t slot)
+{
+  asn1::cbit_ref                  bref(payload, nbytes);
+  asn1::rrc_nr::bcch_dl_sch_msg_s msg;
+  if (msg.unpack(bref) != asn1::SRSASN_SUCCESS || msg.msg.type() != asn1::rrc_nr::bcch_dl_sch_msg_type_c::types::c1) {
+    return false;
+  }
+  SiMsg m;
+  m.sfn  = sfn;
+  m.slot = slot;
+  auto compact = [](asn1::json_writer& jw) {
+    std::string s = jw.to_string();
+    s.erase(std::remove(s.begin(), s.end(), '\n'), s.end());
+    s.erase(std::remove(s.begin(), s.end(), '\t'), s.end());
+    s.erase(std::remove(s.begin(), s.end(), ' '), s.end());
+    return s;
+  };
+  if (msg.msg.c1().type() == asn1::rrc_nr::bcch_dl_sch_msg_type_c::c1_c_::types::sys_info) {
+    auto& si = msg.msg.c1().sys_info();
+    if (si.crit_exts.type() != asn1::rrc_nr::sys_info_s::crit_exts_c_::types::sys_info) {
+      return false;
+    }
+    auto& ies = si.crit_exts.sys_info();
+    for (uint32_t i = 0; i < ies.sib_type_and_info.size(); i++) {
+      asn1::json_writer jw;
+      ies.sib_type_and_info[i].to_json(jw);
+      m.types.push_back(ies.sib_type_and_info[i].type().to_string());
+      m.items.push_back(compact(jw));
+    }
+  } else if (in_.si_test && msg.msg.c1().type() == asn1::rrc_nr::bcch_dl_sch_msg_type_c::c1_c_::types::sib_type1) {
+    asn1::json_writer jw;
+    msg.to_json(jw);
+    m.types.push_back("sib1");
+    m.items.push_back(compact(jw));
+  } else {
+    return false;
+  }
+  // the same message comes round every period: keep the first copy of each combination of SIBs
+  for (const auto& o : out.si) {
+    if (o.types == m.types) {
+      return true;
+    }
+  }
+  out.si.push_back(m);
   return true;
 }
 
@@ -266,6 +359,9 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
   // initial UL BWP size is unknown before SIB1 and decides the padding of DCI 1_0: try the usual ones
   static const uint32_t UL_BW[] = {0, 24, 25, 51, 52, 79, 106, 133, 162, 217, 245, 273};
   for (uint32_t ul : UL_BW) {
+    if (only_ul_ >= 0 && (int)ul != only_ul_) {
+      continue;
+    }
     const uint32_t ulbw = ul ? ul : cs.nrb;
 
     srsran_pdcch_cfg_nr_t pdcch = {};
@@ -336,8 +432,8 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
       srsran_dci_dl_nr_to_str(&ue_.dci, &dci, str, sizeof(str));
       fprintf(stderr, "DCI (ul_bw %u): %s\n", ulbw, str);
     }
-    if (dci.sii != 0) {
-      continue; // other system information, not SIB1
+    if (dci.sii != want_sii_) {
+      continue; // SIB1 and other system information have separate passes
     }
 
     srsran_sch_hl_cfg_nr_t hl = {};
@@ -362,7 +458,12 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
     }
     out.slot      = slot_n;
     out.first_sym = first_sym;
-    if (decode_sib1(out, data_, cfg.grant.tb[0].tbs / 8)) {
+    if (!si_stage_) {
+      if (decode_sib1(out, data_, cfg.grant.tb[0].tbs / 8)) {
+        good_ul_ = (int)ul;
+        return true;
+      }
+    } else if (decode_si_msg(out, data_, cfg.grant.tb[0].tbs / 8, sfn_dbg_, slot_n)) {
       return true;
     }
   }
@@ -391,6 +492,53 @@ inline bool Decoder::attempt(Out& out, const Cs0& cs, double f0, double k_unit_h
     return true;
   }
   return false;
+}
+
+// After SIB1: the geometry is known (unit of k_SSB, timing, UL BWP size), so every SS0 occasion of the capture is
+// tried with that single hypothesis and the DCIs with the SI indicator set are decoded. Which SI message sits in which
+// window does not matter here: all of them are kept (first copy of each combination of SIBs). If the SI messages the
+// SIB1 announces are not all found, the frame length is stretched/shrunk by the CFO/carrier ratio (a bladeRF's LO and
+// sample clock share one reference), because over a second or more the clock error moves the slots by about a CP.
+inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, double dt, uint32_t first_sym, uint32_t n0,
+                            uint32_t parity)
+{
+  si_stage_ = true;
+  want_sii_ = in_.si_test ? 0 : 1;
+  only_ul_  = good_ul_;
+  const double   slot_len    = in_.fs / 1000.0 / (1 << mu_);
+  const double   frame_len   = in_.fs / 100.0;
+  const uint32_t nslot_frame = 10u << mu_;
+  size_t         expected    = 0;
+  for (const auto& e : out.si_sched) {
+    expected += e.broadcasting ? 1 : 0;
+  }
+  const double drift = in_.centre_hz > 0 ? in_.cfo_hz / in_.centre_hz : 0.0;
+  const int    kmax  = (int)std::ceil((double)in_.n / frame_len) + 2;
+  for (double e : {0.0, drift, -drift}) {
+    if (e != 0.0 && (in_.si_test || (expected > 0 && out.si.size() >= expected))) {
+      break;
+    }
+    const double fl = frame_len * (1.0 + e);
+    for (int k = -kmax; k <= kmax; k++) {
+      const double fs_k = in_.frame_start + dt + k * fl;
+      if (fs_k < 0 || fs_k + fl > (double)in_.n + slot_len) {
+        continue;
+      }
+      const uint32_t sfn_k = (uint32_t)(((int64_t)in_.sfn + k) % 1024 + 1024) % 1024;
+      if ((sfn_k % 2) != parity) {
+        continue;
+      }
+      for (uint32_t d = 0; d < 2; d++) {
+        const uint32_t slot_n = (n0 + d) % nslot_frame;
+        const int64_t  s0     = (int64_t)std::llround(fs_k + slot_n * slot_len);
+        if (s0 < 0 || s0 + (int64_t)slot_len + sz_ > (int64_t)in_.n) {
+          continue;
+        }
+        out.si_tries++;
+        attempt(out, cs, f0, unit, sfn_k, slot_n, first_sym, s0, "si");
+      }
+    }
+  }
 }
 
 inline bool Decoder::run(Out& out)
@@ -492,6 +640,9 @@ inline bool Decoder::run(Out& out)
       const int64_t s0 = (int64_t)std::llround(in_.frame_start + in_.force_slot * slot_len);
       if (attempt(out, cs, f0, unit, in_.sfn, (uint32_t)in_.force_slot, 0, s0, tag)) {
         out.ok = true;
+        if (in_.si) {
+          run_si(out, cs, f0, unit, 0.0, 0, n0, sfn_parity);
+        }
         return true;
       }
       continue;
@@ -499,7 +650,8 @@ inline bool Decoder::run(Out& out)
     // timing hypotheses: t_offset as srsRAN defines it (start of the CP), or one CP earlier / later
     const double cp_n = 144.0 * sz_ / 2048.0;
     for (double dt : {0.0, -cp_n, cp_n}) {
-    for (int k = -64; k < 64; k++) { // frames before the SSB's one as well: the SSB can come late in the capture
+    const int kmax = (int)std::ceil((double)in_.n / frame_len) + 2;
+    for (int k = -kmax; k <= kmax; k++) { // frames before the SSB's one as well: the SSB can come late in the capture
       const double fs_k = in_.frame_start + dt + k * frame_len;
       if (fs_k < 0 || fs_k + frame_len > (double)in_.n + slot_len) {
         continue;
@@ -517,6 +669,9 @@ inline bool Decoder::run(Out& out)
         }
         if (attempt(out, cs, f0, unit, sfn_k, slot_n, first_sym, s0, dt == 0.0 ? tag : (dt < 0 ? "dt-cp" : "dt+cp"))) {
           out.ok = true;
+          if (in_.si) {
+            run_si(out, cs, f0, unit, dt, first_sym, n0, sfn_parity);
+          }
           return true;
         }
       }

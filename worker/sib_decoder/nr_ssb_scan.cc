@@ -44,6 +44,8 @@ struct args_t {
   double      gain        = NAN;    // RX gain used for the capture (dB), for the RSRP in dBm
   double      gain_offset = 62;     // same convention as lte_sib_decoder (srsue's phy.rx_gain_offset)
   bool        verbose     = false;  // -v: SIB1 attempts on stderr
+  bool        si_test     = false;  // -T (self-test): the SI pass accepts the SIB1 itself
+  bool        si          = false;  // -2: SIB1 and then the SI messages (SIB2-5...) of the whole capture
   bool        sib1        = false;  // -1: also decode SIB1
   double      min_corr    = 0.2;    // PBCH DMRS correlation threshold (srsRAN default 0.5; the PBCH CRC rejects false alarms)
 };
@@ -65,6 +67,7 @@ static void usage(const char* prog)
          "  -O DB       gain offset for rsrp_dbm (default 62, as lte_sib_decoder)\n"
          "  -t X        PBCH DMRS correlation threshold (default 0.2, srsRAN's is 0.5)\n"
          "  -v          with -1: print every SIB1 attempt (slot, PDCCH DMRS correlation) on stderr\n"
+         "  -2          -1 plus the other SI messages (SIB2, 3, 4, 5...): the capture must span the SI periods\n"
          "  -1          also decode SIB1 (phase 2): needs a capture centred on the SSB\n",
          prog);
 }
@@ -84,7 +87,7 @@ static double nr_arfcn_to_hz(long n)
 static bool parse_args(args_t& a, int argc, char** argv)
 {
   int opt;
-  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:1vh")) != -1) {
+  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:12Tvh")) != -1) {
     switch (opt) {
       case 'i': a.file = optarg; break;
       case 'x': a.fmt = optarg; break;
@@ -100,6 +103,8 @@ static bool parse_args(args_t& a, int argc, char** argv)
       case 'O': a.gain_offset = atof(optarg); break;
       case 't': a.min_corr = atof(optarg); break;
       case '1': a.sib1 = true; break;
+      case '2': a.sib1 = a.si = true; break;
+      case 'T': a.si_test = true; break;
       case 'v': a.verbose = true; break;
       default: return false;
     }
@@ -309,23 +314,48 @@ int main(int argc, char** argv)
     in.sfn         = mib.sfn;
     in.cfo_hz      = m.cfo_hz;
     in.verbose     = a.verbose;
+    in.si          = a.si;
+    in.si_test     = a.si_test;
     in.frame_start = nr_sib1::frame_start_from_ssb(res.t_offset, ssb.l_first[mib.ssb_idx], mib.hrf, a.scs_khz, a.srate);
     nr_sib1::Out o;
     {
       nr_sib1::Decoder dec(in);
       dec.run(o);
     }
-    if (o.ok) {
-      // srsRAN's JSON writer leaves "{{" where a CHOICE (setup) has no name: make it valid JSON
-      std::string j = o.json;
+    // srsRAN's JSON writer leaves "{{" where a CHOICE (setup) has no name: make it valid JSON
+    auto fixj = [](std::string j) {
       for (size_t p = 0; (p = j.find("{{", p)) != std::string::npos;) {
         j.replace(p, 2, "{\"setup\":{");
         p += 11;
       }
+      return j;
+    };
+    if (o.ok) {
+      std::string j = fixj(o.json);
       printf(",\"sib1\":{\"ok\":true,\"mcc\":\"%s\",\"mnc\":\"%s\",\"tac\":%s,\"nci\":%lld,\"gnb\":%lld,"
              "\"sfn\":%u,\"slot\":%u,\"geometry\":\"%s\",\"message\":%s}",
              o.mcc.c_str(), o.mnc.c_str(), o.tac >= 0 ? std::to_string(o.tac).c_str() : "null", (long long)o.nci, (long long)(o.nci >> 12), o.sfn, o.slot,
              o.geometry.c_str(), j.c_str());
+      if (a.si) {
+        printf(",\"si_sched\":[");
+        for (size_t i = 0; i < o.si_sched.size(); i++) {
+          printf("%s{\"periodicity_frames\":%u,\"broadcasting\":%s,\"sibs\":[", i ? "," : "", o.si_sched[i].periodicity,
+                 o.si_sched[i].broadcasting ? "true" : "false");
+          for (size_t j2 = 0; j2 < o.si_sched[i].sibs.size(); j2++) {
+            printf("%s\"%s\"", j2 ? "," : "", o.si_sched[i].sibs[j2].c_str());
+          }
+          printf("]}");
+        }
+        printf("],\"si_window_slots\":%u,\"si_search_space\":%d,\"si_tries\":%u,\"si\":[", o.si_win_slots, o.si_ss_id, o.si_tries);
+        for (size_t i = 0; i < o.si.size(); i++) {
+          printf("%s{\"sfn\":%u,\"slot\":%u,\"items\":[", i ? "," : "", o.si[i].sfn, o.si[i].slot);
+          for (size_t j2 = 0; j2 < o.si[i].items.size(); j2++) {
+            printf("%s%s", j2 ? "," : "", fixj(o.si[i].items[j2]).c_str());
+          }
+          printf("]}");
+        }
+        printf("]");
+      }
     } else {
       printf(",\"sib1\":{\"ok\":false,\"why\":\"%s\",\"tries\":%u}", o.why.c_str(), o.tries);
     }

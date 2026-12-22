@@ -352,5 +352,10 @@ cannot be tested end-to-end without it.
     15 kHz on srsRAN's real-SIB1 capture (`nr_sib1_selftest`); 30 kHz (n78) NOT yet
     validated on air. Next: on-air test in the VM via the VM session (checklist in
     README 64), then phase 3 (SI messages SIB2-5).
+    **Phase 3 (SIB2-5) written 2026-12-22** (README 64): `nr_ssb_scan -2` / `nr_scan.py --si`
+    (`--si-secs` 1.3): second pass over the capture with the SIB1 geometry, every SS0
+    occasion, DCIs with sii=1 -> `systemInformation` -> sib2..sib9 columns. Only
+    searchSpaceOtherSystemInformation=0 supported. Validated offline only (-2 -T on the
+    SIB1 vector, synthetic sib2+sib3 ASN.1); on-air test in the VM pending (README checklist).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

@@ -235,10 +235,12 @@ class DaemonRec:
         pass
 
 
-def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False):
+def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False, si=False):
     """run nr_ssb_scan on a capture for one SSB; the JSON line it prints, or None"""
     cmd = [NR_SCAN, "-i", path, "-x", fmt, "-r", "%d" % srate, "-f", "%d" % centre, "-a", str(arfcn), "-k", str(skip)]
-    if sib1:
+    if si:
+        cmd.append("-2")
+    elif sib1:
         cmd.append("-1")
     if gain is not None:
         cmd += ["-g", str(gain)]
@@ -265,6 +267,12 @@ def save(conn, scan_id, res, loc):
         fields.update(mcc=s1["mcc"], mnc=s1["mnc"], plmns="%s-%s" % (s1["mcc"], s1["mnc"]), tac=s1["tac"],  # tac None: not in this SIB1
                       eci=s1["nci"], enb_id=s1["gnb"], cell_id=s1["nci"] & 0xfff,
                       cgi="%s-%s-%d" % (s1["mcc"], s1["mnc"], s1["nci"]), sib1=json.dumps(s1["message"]))
+    # SIB2-5 (and others) from the SI messages: sibN = the SIB as JSON, first copy of each
+    for msg in res.get("si", []):
+        for item in msg.get("items", []):
+            for name, body in item.items():
+                if name in readings_db.SIBS and name not in fields:
+                    fields[name] = json.dumps(body)
     readings_db.update_reading(conn, rid, **fields)
 
 
@@ -281,23 +289,28 @@ def main():
     p.add_argument("--keep", help="directory where the captures are kept (offline experiments); they hold no "
                                   "identifying data but are large (~7 MB)")
     p.add_argument("--sib1", action="store_true", help="also decode SIB1 (PLMN, TAC, NCI): one 0.4 s capture per SSB")
+    p.add_argument("--si", action="store_true", help="SIB1 plus the SI messages (SIB2, 3, 4, 5...): needs a capture that spans "
+                                                     "their periods (--si-secs)")
+    p.add_argument("--si-secs", type=float, default=1.3, help="capture length with --si (default 1.3 s: SI periods up to 128 frames; "
+                                                              "rf256 and longer need more, and memory: ~0.25 GB per second)")
     p.add_argument("--dry-run", action="store_true", help="print the capture plan and exit")
     p.add_argument("--file", help="analyse this capture (int16 I/Q, 30.72 MSPS) instead of recording")
     p.add_argument("--arfcn", type=int, help="with --file: the SSB NR-ARFCN")
     p.add_argument("--center", type=float, help="with --file: RF centre frequency of the capture (Hz)")
     a = p.parse_args()
+    a.sib1 = a.sib1 or a.si
 
     if a.file:
         if not a.arfcn or not a.center:
             p.error("--file needs --arfcn and --center")
-        res = analyse(a.file, a.center, a.arfcn, a.gain, 0, sib1=a.sib1)
+        res = analyse(a.file, a.center, a.arfcn, a.gain, 0, sib1=a.sib1, si=a.si)
         print(json.dumps(res))
         return 0 if res and res.get("found") else 2
 
     arfcns = [int(x) for x in a.arfcns.split(",")] if a.arfcns else read_list(a.list)
     plan = plan_sib1(arfcns) if a.sib1 else plan_captures(arfcns)
     if a.secs is None:
-        a.secs = 0.34 if a.sib1 else 0.06
+        a.secs = a.si_secs if a.si else 0.34 if a.sib1 else 0.06
     for centre, g, ns in plan:
         print("[nr] capture at %.2f MHz, gain %s: %s" % (centre / 1e6, a.gain if a.gain is not None else g, " ".join(
             "%d (%.2f MHz %s)" % (n, nr_arfcn_to_hz(n) / 1e6, band_of(nr_arfcn_to_hz(n))) for n in ns)), flush=True)
@@ -335,7 +348,7 @@ def main():
             gain = a.gain if a.gain is not None else g
             loc = location.current(a.location_file)
             for arfcn in ns:
-                res = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1)
+                res = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1, si=a.si)
                 if res and res.get("found"):
                     save(conn, scan_id, res, loc)
                     cells += 1
@@ -353,6 +366,15 @@ def main():
                             s1["geometry"]), flush=True)
                     elif s1:
                         print("[nr]   SIB1: not decoded (%s)" % s1.get("why"), flush=True)
+                    if a.si and s1 and s1.get("ok"):
+                        got = sorted({k for m in res.get("si", []) for it in m.get("items", []) for k in it})
+                        want = sorted({b for sc in res.get("si_sched", []) if sc["broadcasting"] for b in sc["sibs"]})
+                        per = ", ".join("%s every %d fr" % ("+".join(sc["sibs"]), sc["periodicity_frames"])
+                                        for sc in res.get("si_sched", []) if sc["broadcasting"])
+                        print("[nr]   SI: got %s; announced %s (%s)%s" % (
+                            " ".join(got) or "none", " ".join(want) or "none", per or "-",
+                            "" if res.get("si_search_space", 0) == 0 else
+                            " [SI search space %d: only SearchSpace0 occasions are tried]" % res["si_search_space"]), flush=True)
                 else:
                     print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
             if a.keep:
