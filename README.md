@@ -2029,12 +2029,13 @@ Changes in this fork, newest last, with the reason for each.
     missing message plus 0.3 s, at least twice `--si-secs`, at most `--long-secs` (default 5.6 s:
     covers rf512 = 5.12 s; ~0.7 GB of file, ~1.4 GB more as float in `nr_ssb_scan`). It
     analyses it with `--si` again and only **adds** the SIBs the saved reading lacks (matched
-    by PCI + SSB index; a SIB that is already there is never overwritten, `fill_si`). Costs
+    by PCI only, the SSB index varies between captures; a cell without SIB1 in the long capture is logged; a SIB that is already there is never overwritten, `fill_si`). Costs
     time only for the cells that miss something (one extra capture + analysis each, ~7-12 s).
     `--no-long` turns it off; the log line is `SIBs with a period longer than ... missing`
-    and `PCI n: long capture added sibN`. Cloud-tested: the helpers (`si_missing`,
-    `fill_si`) on synthetic data; the recording path reuses the existing recorders and has
-    not run on air. So far every cell got every announced SIB in 1.3 s, so the pass
+    and `PCI n: long capture added sibN`. Tested on air (VM, `--si-secs 0.4`): 154570's missing SIB2 and SIB4 were added by a
+    0.9 s capture (+8 s per carrier, recording and analysis), no existing SIB changed
+    (audit trigger on the DB), normal run: never triggered (73 s, 6 cells, all SIBs); memory
+    fine. The ~5 s capture itself is not exercised yet (no cell has such periods). So far every cell got every announced SIB in 1.3 s, so the pass
     may never trigger; to force it on the VM use `--si-secs 0.4` (SIB4/5 are then
     missing on purpose) and check that the long capture brings them in.
 

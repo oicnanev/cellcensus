@@ -520,12 +520,14 @@ def main():
                     os.unlink(f)
                 except OSError:
                     pass
+            todo = dict((pci, rid) for rid, pci, ssb in saved)   # the SSB index may change between captures
             for r in [res] + ((res or {}).get("others") or []):
-                for rid, pci, ssb in saved:
-                    if r and r.get("found") and r["pci"] == pci and r["ssb_idx"] == ssb and r.get("sib1", {}).get("ok"):
-                        added = fill_si(conn, rid, r)
-                        print("[nr]   PCI %d: long capture added %s%s" % (pci, " ".join(added) or "nothing", "" if not si_missing(r)[0] else
-                                                                           " (still missing %s)" % " ".join(sorted(si_missing(r)[0]))), flush=True)
+                if r and r.get("found") and r.get("sib1", {}).get("ok") and r["pci"] in todo:
+                    added = fill_si(conn, todo.pop(r["pci"]), r)
+                    print("[nr]   PCI %d: long capture added %s%s" % (r["pci"], " ".join(added) or "nothing", "" if not si_missing(r)[0] else
+                                                                       " (still missing %s)" % " ".join(sorted(si_missing(r)[0]))), flush=True)
+            for pci in todo:
+                print("[nr]   PCI %d: not decoded with SIB1 in the long capture, nothing added" % pci, flush=True)
         extra = sorted(n for n in neigh if n not in checked and plausible_ssb(n))
         if not extra or a.no_neighbours or not a.sib1:
             break
