@@ -338,12 +338,13 @@ def main():
     conn = readings_db.connect(a.readings_db)
     scan_id = readings_db.new_scan(conn, None, a.ppm or None, "nr_scan --arfcns %s" % ",".join(map(str, arfcns)))
     print("scan id: %d" % scan_id, flush=True)
-    t0, cells = time.monotonic(), 0
+    t0, cells, failed = time.monotonic(), 0, 0
     try:
         rec.start()
         for i, (centre, g, ns) in enumerate(plan):
             if not rec.wait(i):
                 print("[nr] capture at %.2f MHz failed" % (centre / 1e6), flush=True)
+                failed += 1
                 continue
             gain = a.gain if a.gain is not None else g
             loc = location.current(a.location_file)
@@ -374,7 +375,7 @@ def main():
                         print("[nr]   SI: got %s; announced %s (%s)%s" % (
                             " ".join(got) or "none", " ".join(want) or "none", per or "-",
                             "" if res.get("si_search_space", 0) == 0 else
-                            " [SI search space %d: only SearchSpace0 occasions are tried]" % res["si_search_space"]), flush=True)
+                            " [SI search space %d: %s]" % (res["si_search_space"], "its own occasions" if res.get("si_ss") else "not usable, SS0 tried")), flush=True)
                 else:
                     print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
             if a.keep:
@@ -391,6 +392,9 @@ def main():
                 pass
         readings_db.end_scan(conn, scan_id)
     print("[nr] %d cells in %.0f s" % (cells, time.monotonic() - t0), flush=True)
+    if failed and failed == len(plan):
+        print("[nr] every capture failed: is the bladeRF connected?", flush=True)
+        return 1
     return 0
 
 

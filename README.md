@@ -1806,6 +1806,20 @@ Changes in this fork, newest last, with the reason for each.
     no real SI capture in the cloud: whether the SI DCI/PDSCH decode on air is the
     VM's job (checklist below).
 
+    **First on-air phase 3 run (2 cells): no SIBs, because both cells send their SI
+    in `searchSpaceOtherSystemInformation = 1`, not in SearchSpace0.** Fixed: the
+    SIB1's `pdcch-ConfigCommon` search space (slot periodicity + offset, duration,
+    symbol bitmap, candidates per aggregation level; CORESET0 only) is parsed and
+    the SI pass tries exactly its occasions (type 0A); it falls back to the SS0
+    occasions when the search space is 0 or unusable. Also from that run: a
+    PDSCH whose payload is all zeros passes the LDPC CRC (an all-zero word is a
+    valid codeword) and used to give `not_sib1`; blocks of zeros are now
+    rejected (`zero_payload`). The announced SIB names are normalised
+    (`sibType2` -> `sib2`) so "got" and "announced" compare. `nr_scan.py` exits
+    with 1 when every capture failed (bladeRF gone from the USB). The srsRAN SIB1
+    vector has such a search space (period 1, symbol 0, one AL4 candidate): parsed
+    correctly in the cloud, but it carries no SI message to decode.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

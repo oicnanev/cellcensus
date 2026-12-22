@@ -346,7 +346,13 @@ int main(int argc, char** argv)
           }
           printf("]}");
         }
-        printf("],\"si_window_slots\":%u,\"si_search_space\":%d,\"si_tries\":%u,\"si\":[", o.si_win_slots, o.si_ss_id, o.si_tries);
+        printf("],\"si_window_slots\":%u,\"si_search_space\":%d,", o.si_win_slots, o.si_ss_id);
+        if (o.si_ss.valid) {
+          printf("\"si_ss\":{\"period\":%u,\"offset\":%u,\"duration\":%u,\"symbols\":%u,\"cand\":[%u,%u,%u,%u,%u]},", o.si_ss.period,
+                 o.si_ss.offset, o.si_ss.duration, o.si_ss.symbols, o.si_ss.cand[0], o.si_ss.cand[1], o.si_ss.cand[2],
+                 o.si_ss.cand[3], o.si_ss.cand[4]);
+        }
+        printf("\"si_tries\":%u,\"si\":[", o.si_tries);
         for (size_t i = 0; i < o.si.size(); i++) {
           printf("%s{\"sfn\":%u,\"slot\":%u,\"items\":[", i ? "," : "", o.si[i].sfn, o.si[i].slot);
           for (size_t j2 = 0; j2 < o.si[i].items.size(); j2++) {

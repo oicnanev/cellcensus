@@ -78,6 +78,14 @@ struct SiMsg {              // one decoded SystemInformation message
   std::vector<std::string> items;           // one JSON object per SIB: {"sib2":{...}}
 };
 
+struct SiSs {               // searchSpaceOtherSystemInformation (common, CORESET0) from the SIB1
+  bool     valid = false;
+  uint32_t period = 1, offset = 0, duration = 1; // slots
+  uint16_t symbols = 0;     // bit i = a CORESET starts at symbol i
+  uint8_t  cand[5] = {};    // candidates for AL 1, 2, 4, 8, 16
+  uint32_t coreset = 0;
+};
+
 struct Out {
   bool        ok = false;
   std::string why;
@@ -88,6 +96,7 @@ struct Out {
   std::string geometry;      // which hypothesis worked
   std::vector<SiSched> si_sched;     // from the SIB1
   uint32_t             si_win_slots = 0;
+  SiSs                 si_ss;
   int                  si_ss_id = 0; // searchSpaceOtherSystemInformation (only 0 = the SS0 occasions is implemented)
   std::vector<SiMsg>   si;
   uint32_t             si_tries = 0;
@@ -155,6 +164,8 @@ private:
   bool                    sb_ok_ = false;
   cf_t*                   saved_sf_ = nullptr;
   uint32_t sz_ = 0, N_ = 0, nrb_ = 0, r0_ = 2, sfn_dbg_ = 0;
+  bool     use_si_ss_ = false; // SI DCIs come from searchSpaceOtherSystemInformation != 0
+  uint8_t  si_ss_cand_[5] = {};
   bool     si_stage_ = false; // second pass (SI messages) after SIB1 is known
   uint32_t want_sii_ = 0;   // system information indicator of the DCI to decode: 0 SIB1, 1 other SI
   int      only_ul_ = -1;   // >= 0: only this UL BWP size hypothesis (known after SIB1)
@@ -241,8 +252,20 @@ inline bool Decoder::demod_slot(int64_t s0, uint32_t slot_in_sf, double f0)
   return true;
 }
 
+static inline bool all_zero(const uint8_t* p, uint32_t n)
+{
+  for (uint32_t i = 0; i < n; i++) {
+    if (p[i]) return false;
+  }
+  return true;
+}
+
 inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbytes)
 {
+  if (all_zero(payload, nbytes)) { // an all-zero block passes the LDPC CRC and unpacks as an empty message
+    out.why = "zero_payload";
+    return false;
+  }
   asn1::cbit_ref                 bref(payload, nbytes);
   asn1::rrc_nr::bcch_dl_sch_msg_s msg;
   if (msg.unpack(bref) != asn1::SRSASN_SUCCESS) {
@@ -276,7 +299,9 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
       e.periodicity  = sc.si_periodicity.to_number();
       e.broadcasting = sc.si_broadcast_status == asn1::rrc_nr::sched_info_s::si_broadcast_status_opts::broadcasting;
       for (uint32_t j = 0; j < sc.sib_map_info.size(); j++) {
-        e.sibs.push_back(sc.sib_map_info[j].type.to_string());
+        std::string n = sc.sib_map_info[j].type.to_string(); // "sibType2" -> "sib2", as the SIB items are named
+        if (n.compare(0, 7, "sibType") == 0) n = "sib" + n.substr(7);
+        e.sibs.push_back(n);
       }
       out.si_sched.push_back(e);
     }
@@ -285,6 +310,37 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
     const auto& pc = sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdcch_cfg_common;
     if (pc.type() == asn1::setup_release_opts::setup && pc.setup().search_space_other_sys_info_present) {
       out.si_ss_id = pc.setup().search_space_other_sys_info;
+      const auto& list = pc.setup().common_search_space_list;
+      for (uint32_t i = 0; i < list.size() && out.si_ss_id != 0; i++) {
+        const auto& ss = list[i];
+        if (ss.search_space_id != out.si_ss_id) {
+          continue;
+        }
+        using T = asn1::rrc_nr::search_space_s::monitoring_slot_periodicity_and_offset_c_::types;
+        const auto& m = ss.monitoring_slot_periodicity_and_offset;
+        SiSs&       q = out.si_ss;
+        switch (m.type().value) {
+#define SS_P(N) case T::sl##N: q.period = N; q.offset = m.sl##N(); q.valid = true; break;
+          case T::sl1: q.period = 1; q.offset = 0; q.valid = true; break;
+          SS_P(2) SS_P(4) SS_P(5) SS_P(8) SS_P(10) SS_P(16) SS_P(20) SS_P(40) SS_P(80) SS_P(160) SS_P(320) SS_P(640)
+          SS_P(1280) SS_P(2560)
+#undef SS_P
+          default: break;
+        }
+        q.duration = ss.dur_present ? ss.dur : 1;
+        q.coreset  = ss.ctrl_res_set_id_present ? ss.ctrl_res_set_id : 0;
+        std::string b = ss.monitoring_symbols_within_slot.to_string();
+        for (uint32_t k = 0; k < b.size() && k < 14; k++) {
+          if (b[k] == '1') q.symbols |= (1u << k);
+        }
+        const auto& nc = ss.nrof_candidates;
+        q.cand[0] = nc.aggregation_level1.to_number();
+        q.cand[1] = nc.aggregation_level2.to_number();
+        q.cand[2] = nc.aggregation_level4.to_number();
+        q.cand[3] = nc.aggregation_level8.to_number();
+        q.cand[4] = nc.aggregation_level16.to_number();
+        if (q.coreset != 0 || !ss.monitoring_symbols_within_slot_present) q.valid = false; // only CORESET0 here
+      }
     }
   }
   if (sib1.cell_access_related_info.plmn_id_list.size() > 0) {
@@ -302,6 +358,9 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
 
 inline bool Decoder::decode_si_msg(Out& out, const uint8_t* payload, uint32_t nbytes, uint32_t sfn, uint32_t slot)
 {
+  if (all_zero(payload, nbytes)) {
+    return false;
+  }
   asn1::cbit_ref                  bref(payload, nbytes);
   asn1::rrc_nr::bcch_dl_sch_msg_s msg;
   if (msg.unpack(bref) != asn1::SRSASN_SUCCESS || msg.msg.type() != asn1::rrc_nr::bcch_dl_sch_msg_type_c::types::c1) {
@@ -383,13 +442,14 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
     srsran_search_space_t& ss      = pdcch.search_space[0];
     ss.id                          = 0;
     ss.coreset_id                  = 0;
-    ss.type                        = srsran_search_space_type_common_0;
+    ss.type                        = si_stage_ && use_si_ss_ ? srsran_search_space_type_common_0A : srsran_search_space_type_common_0;
     ss.formats[0]                  = srsran_dci_format_nr_0_0;
     ss.formats[1]                  = srsran_dci_format_nr_1_0;
     ss.nof_formats                 = 2;
     static const uint32_t want[5]  = {0, 0, 4, 2, 1}; // TS 38.213 Table 10.1-1, Type0-PDCCH: AL 4/8/16 -> 4/2/1
     for (uint32_t L = 0; L < SRSRAN_SEARCH_SPACE_NOF_AGGREGATION_LEVELS_NR; L++) {
-      ss.nof_candidates[L] = std::min((int)want[L], (int)srsran_pdcch_nr_max_candidates_coreset(&c, L));
+      const int w = si_stage_ && use_si_ss_ ? (int)si_ss_cand_[L] : (int)want[L];
+      ss.nof_candidates[L] = std::min(w, (int)srsran_pdcch_nr_max_candidates_coreset(&c, L));
     }
     srsran_dci_cfg_nr_t dci_cfg = {};
     dci_cfg.coreset0_bw         = cs.nrb;
@@ -512,6 +572,11 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
   for (const auto& e : out.si_sched) {
     expected += e.broadcasting ? 1 : 0;
   }
+  const SiSs&  sss    = out.si_ss;
+  if (out.si_ss_id != 0 && sss.valid && !in_.si_test) {
+    use_si_ss_ = true;
+    for (int i = 0; i < 5; i++) si_ss_cand_[i] = sss.cand[i];
+  }
   const double drift = in_.centre_hz > 0 ? in_.cfo_hz / in_.centre_hz : 0.0;
   const int    kmax  = (int)std::ceil((double)in_.n / frame_len) + 2;
   for (double e : {0.0, drift, -drift}) {
@@ -525,6 +590,28 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
         continue;
       }
       const uint32_t sfn_k = (uint32_t)(((int64_t)in_.sfn + k) % 1024 + 1024) % 1024;
+      if (use_si_ss_) {
+        // monitoring occasions of the configured search space (TS 38.213 10.1): slot n of frame f when
+        // (f * slots_per_frame + n - offset) mod period < duration, in the symbols of the bitmap
+        for (uint32_t slot_n = 0; slot_n < nslot_frame; slot_n++) {
+          const uint64_t abs = (uint64_t)sfn_k * nslot_frame + slot_n;
+          if (((abs + sss.period * 8 - sss.offset) % sss.period) >= sss.duration) {
+            continue;
+          }
+          const int64_t s0 = (int64_t)std::llround(fs_k + slot_n * slot_len);
+          if (s0 < 0 || s0 + (int64_t)slot_len + sz_ > (int64_t)in_.n) {
+            continue;
+          }
+          for (uint32_t sym = 0; sym < 14; sym++) {
+            if (!(sss.symbols & (1u << sym)) || sym + cs.nsym > 14) {
+              continue;
+            }
+            out.si_tries++;
+            attempt(out, cs, f0, unit, sfn_k, slot_n, sym, s0, "si");
+          }
+        }
+        continue;
+      }
       if ((sfn_k % 2) != parity) {
         continue;
       }
