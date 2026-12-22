@@ -631,8 +631,9 @@ def load_learned():
 def update_learned():
     """merge the readings database into the learned-EARFCN file and return it.
 
-    Per EARFCN: first_seen / last_seen (a reading on it), last_advertised (in a
-    SIB5), bandwidth_mhz (widest known), plmns (operators seen on or advertising it)."""
+    Per EARFCN: first_seen / last_seen (a reading on it), last_advertised (in an LTE
+    SIB5), last_advertised_nr (in the SIB5 of a 5G cell: its LTE neighbours),
+    bandwidth_mhz (widest known), plmns (operators seen on or advertising it)."""
     learned = load_learned()
 
     def entry(e):
@@ -666,11 +667,43 @@ def update_learned():
                 a = entry(c["dl-CarrierFreq"])
                 a["last_advertised"] = later(a["last_advertised"], t)
                 add_plmns(a, plmns)
+    # LTE carriers that 5G cells advertise (NR SIB5: carrierFreqListEUTRA)
+    with db() as conn:
+        nr_rows = conn.execute("SELECT time, plmns, sib5 FROM readings WHERE rat = 'NR' "
+                               "AND sib5 IS NOT NULL").fetchall()
+    for t, plmns, sib5 in nr_rows:
+        for e in nr_sib5_earfcns(sib5):
+            a = entry(e)
+            a["last_advertised_nr"] = later(a.get("last_advertised_nr"), t)
+            add_plmns(a, plmns)
     tmp = LEARNED + ".tmp"
     with open(tmp, "w") as f:
         json.dump({str(k): v for k, v in sorted(learned.items())}, f, indent=1)
     os.replace(tmp, LEARNED)
     return learned
+
+
+def nr_sib5_earfcns(sib5):
+    """EARFCNs of the LTE carriers in the JSON of an NR SIB5 (carrierFreqListEUTRA[].carrierFreq)"""
+    found = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "carrierFreqListEUTRA" and isinstance(v, list):
+                    for c in v:
+                        if isinstance(c, dict) and isinstance(c.get("carrierFreq"), int):
+                            found.add(c["carrierFreq"])
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    try:
+        walk(json.loads(sib5))
+    except ValueError:
+        pass
+    return found
 
 
 def known_earfcns(filename):
@@ -699,6 +732,7 @@ def earfcn_table(filename="portugal.txt"):
         rows.append({"earfcn": e, "band": band, "dl_freq_mhz": freq, "in_list_file": e in seed,
                      "first_seen": d.get("first_seen"), "last_seen": d.get("last_seen"),
                      "last_advertised": d.get("last_advertised"),
+                     "last_advertised_nr": d.get("last_advertised_nr"),
                      "bandwidth_mhz": d.get("bandwidth_mhz"), "plmns": d.get("plmns", [])})
     rows.sort(key=lambda r: (r["dl_freq_mhz"] is None, r["dl_freq_mhz"] or 0))
     return rows

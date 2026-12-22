@@ -366,5 +366,7 @@ cannot be tested end-to-end without it.
     **2026-12-22 (README 67), tested on air (VM). SIB1 PDCCH DMRS threshold now 0.2 at init (641376 SIB1 4/10 -> 9/10 on stored captures; confirmed on air: 2 full lists, all cells with SIB1 and all SIBs, no false SIB1)**: SIB4 neighbour rounds in nr_scan.py, second cell per
     carrier (`nr_ssb_scan -m`, `worker/ssb_exclude_nid2.patch`, `--single` to disable), per-band RSRP offsets table
     (`vol/helpers/rsrp_offsets_nr.json`, empty). PR #1 merged into main on 2026-12-22.
+    **2026-12-22 (README 68)**: LTE EARFCNs from the SIB5 of 5G cells are learned (update_learned, panel source "5G SIB5");
+    cloud-tested only. PRs #1 and #2 merged into main.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
