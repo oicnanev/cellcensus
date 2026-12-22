@@ -2067,6 +2067,21 @@ Changes in this fork, newest last, with the reason for each.
     Cleaning a wrong SIB2 from a database: `UPDATE readings SET sib2 = NULL WHERE id = <n>`
     (back the file up first).
 
+72. **LTE decoder: a radio failure is an error, not "no cell"** (2026-12-22). In the VM the
+    bladeRF dropped off the USB bus for ~40 s (`RX failed` lines first); the decoder answered
+    `nocell` for the carriers it could not read, which looks like an empty carrier in the
+    results. `recv_cb` now counts failed reads from the radio (`g_rx_fail`; a read past the end
+    of a wide capture does not count); if one happened during the PSS/SSS search of a carrier
+    that found nothing, `process_carrier` prints `EARFCN n: N radio read(s) failed during the
+    search: reported as error, not as no cell` and answers `error`. `sib-scan.sh` treats `done
+    <earfcn> error` like the `RX failed` text it already watched for (3 carriers in a row without
+    a MIB stop the scan with the "SDR stopped answering" message). In wide mode an
+    `error` still means "decode it live later", as before. Needs an image rebuild; syntax-checked
+    only. Also: PR #7 tested on air (VM, 3 runs of 6 carriers): 0 `Decoding failure` and 0 `did not
+    unpack` (57 before), the ignore message twice, no all-minimum SIB2, every SIB that arrived
+    before still arrives, 10/10 repeated runs; the 14 "up to 32 bits" lines remain (they appear when
+    a carrier completes its SIBs, with no failure) and are harmless so far.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

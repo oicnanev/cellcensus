@@ -628,6 +628,7 @@ while true; do
               while read -r -t 120 -u "${DEC[0]}" line; do
                 echo "$line"
                 [[ $line =~ RX\ failed|NIOS\ II|fatal\ IO|transfer\ error|Transfer\ timed ]] && sdr_err=1
+                [[ $line == "done $earfcn error" ]] && sdr_err=1
                 [[ $line == "done $earfcn "* ]] && break
               done
               dec_save "$earfcn" "$SRSUELOG"

@@ -271,6 +271,9 @@ static int set_srate(rx_t& rx, double srate)
   return 0;
 }
 
+// reads from the radio that failed so far: a carrier during which it grew did not "have no cell", the radio failed
+static int g_rx_fail = 0;
+
 static int recv_cb(void* h, cf_t* data[SRSRAN_MAX_PORTS], uint32_t nsamples, srsran_timestamp_t* t)
 {
   rx_t&    rx               = *(rx_t*)h;
@@ -318,6 +321,9 @@ static int recv_cb(void* h, cf_t* data[SRSRAN_MAX_PORTS], uint32_t nsamples, srs
     }
     ret = srsran_rf_recv_with_time_multi(&rx.rf, ptr, n, true, t ? &t->full_secs : nullptr,
                                          t ? &t->frac_secs : nullptr);
+  }
+  if (ret < 0 && !rx.from_buf) {
+    g_rx_fail++; // the radio failed (see process_carrier: not the same as "no cell")
   }
   if (ret < 0 || rx.ratio == 1) {
     return ret;
@@ -609,7 +615,8 @@ static const char* process_carrier(rx_t&         rx,
     srsran_rf_set_rx_freq(&rx.rf, 0, dl + offset);
     printf("EARFCN %d: %.1f MHz (offset %.0f Hz), gain %.0f\n", earfcn, dl / 1e6, offset, gain);
   }
-  double t0 = rx_clock(rx);
+  double    t0       = rx_clock(rx);
+  const int rx_fail0 = g_rx_fail;
 
   /* 1. PSS/SSS search and MIB at 1.92 MSPS */
   double        t_search = t0 + args.search_s;
@@ -667,6 +674,11 @@ static const char* process_carrier(rx_t&         rx,
     srsran_ue_mib_sync_free(&ue_mib);
     srsran_ue_cellsearch_free(&cs);
     if (!found) {
+      if (g_rx_fail != rx_fail0) {
+        printf("EARFCN %d: %d radio read(s) failed during the search: reported as error, not as no cell\n", earfcn,
+               g_rx_fail - rx_fail0);
+        return "error";
+      }
       return "nocell";
     }
   }
