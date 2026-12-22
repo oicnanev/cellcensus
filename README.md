@@ -1953,6 +1953,12 @@ Changes in this fork, newest last, with the reason for each.
     for NR (carrier bandwidth is in SIB1, not parsed yet); at 61.44 MSPS the 5G step fails
     (the run log warns); a persistent decoder started by the web app keeps the bladeRF, so a
     manual `nr_scan.py` in another container fails meanwhile.
+    **BW column for NR (2026-12-22)**: `nr_scan.py` now saves `bandwidth_mhz` from the SIB1
+    (`servingCellConfigCommon.downlinkConfigCommon.frequencyInfoDL.scs-SpecificCarrierList`, the
+    widest `carrierBandwidth`), matched to the FR1 channel bandwidths of TS 38.101-1 table
+    5.3.2-1 (e.g. 273 PRB at 30 kHz = 100 MHz, 52 PRB at 15 kHz = 10 MHz; an off-table value
+    falls back to 12 x PRB x SCS). Only readings with a decoded SIB1 get it, and old readings are
+    not back-filled (rescan). Tested on srsRAN's real SIB1 vector (52 PRB, 15 kHz -> 10 MHz).
     **Original test steps**: restart the service, pick "5G only", Run: the readings table must
     fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
     Portugal preset and check that LTE, 2G and 5G steps run in order.
