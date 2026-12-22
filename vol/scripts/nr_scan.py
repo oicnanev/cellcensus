@@ -32,6 +32,7 @@ import gsm_scan  # noqa: E402  (decoder_pid, DEC_PREFIX, tmp_dir)
 import location  # noqa: E402
 import readings_db  # noqa: E402
 
+MAX_ROUNDS = 3  # the list, then the neighbours of those cells, then theirs
 RATE = 30.72e6
 ANALOG_BW = 28e6
 # an SSB is 20 resource blocks wide; keep it (and its edges) inside the usable band
@@ -127,6 +128,37 @@ def plan_sib1(arfcns):
         f = nr_arfcn_to_hz(n)
         out.append((round((f - SIB1_SHIFT) / 30e3) * 30e3, default_gain(f), [n]))
     return out
+
+
+def sib4_carriers(res):
+    """NR-ARFCNs of the inter-frequency neighbours advertised in the cell's SIB4 (dl-CarrierFreq of
+    interFreqCarrierFreqList: the SSB frequency of that carrier)"""
+    found = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "dl-CarrierFreq" and isinstance(v, int):
+                    found.add(v)
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for msg in res.get("si", []):
+        for item in msg.get("items", []):
+            if "sib4" in item:
+                walk(item["sib4"])
+    return found
+
+
+def plausible_ssb(n):
+    """worth a capture: inside a band we know, and on the synchronisation raster (n78/n77: 3000 MHz +
+    N * 1.44 MHz = every 96th NR-ARFCN from 600000)"""
+    f = nr_arfcn_to_hz(n)
+    if band_of(f) is None:
+        return False
+    return f < 3e9 or (n - 600000) % 96 == 0
 
 
 def decoder_rate_ok():
@@ -240,15 +272,17 @@ class DaemonRec:
         pass
 
 
-def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False, si=False):
+def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False, si=False, multi=False, offset_db=0.0):
     """run nr_ssb_scan on a capture for one SSB; the JSON line it prints, or None"""
     cmd = [NR_SCAN, "-i", path, "-x", fmt, "-r", "%d" % srate, "-f", "%d" % centre, "-a", str(arfcn), "-k", str(skip)]
     if si:
         cmd.append("-2")
     elif sib1:
         cmd.append("-1")
+    if multi:
+        cmd.append("-m")
     if gain is not None:
-        cmd += ["-g", str(gain)]
+        cmd += ["-g", str(gain), "-O", "%g" % (62.0 - offset_db)]  # rsrp_dbm = dBFS + 30 - gain - (62 - offset)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode == 1:
         print("[nr] %s" % (r.stderr.strip() or r.stdout.strip()), flush=True)
@@ -257,6 +291,19 @@ def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False,
         return json.loads(r.stdout)
     except ValueError:
         return None
+
+
+RSRP_OFFSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "helpers", "rsrp_offsets_nr.json")
+
+
+def rsrp_offsets():
+    """per-band dB added to the NR RSRP, from helpers/rsrp_offsets_nr.json ({"n78": -3.5}); the file is
+    optional (no offsets = the uncalibrated convention shared with the LTE decoder)"""
+    try:
+        with open(RSRP_OFFSETS) as f:
+            return {k: float(v) for k, v in json.load(f).items() if not k.startswith("_")}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def save(conn, scan_id, res, loc):
@@ -299,6 +346,10 @@ def main():
                                                      "their periods (--si-secs)")
     p.add_argument("--si-secs", type=float, default=1.3, help="capture length with --si (default 1.3 s: SI periods up to 128 frames; "
                                                               "rf256 and longer need more, and memory: ~0.25 GB per second)")
+    p.add_argument("--no-neighbours", action="store_true", help="do not check the carriers that the SIB4 of the decoded "
+                                                                "cells advertise (default: further rounds check them)")
+    p.add_argument("--single", action="store_true", help="only the strongest cell of each carrier (default: also look for a "
+                                                         "second one with another PCI mod 3, nr_ssb_scan -m)")
     p.add_argument("--dry-run", action="store_true", help="print the capture plan and exit")
     p.add_argument("--file", help="analyse this capture (int16 I/Q, 30.72 MSPS) instead of recording")
     p.add_argument("--arfcn", type=int, help="with --file: the SSB NR-ARFCN")
@@ -309,10 +360,11 @@ def main():
     if a.file:
         if not a.arfcn or not a.center:
             p.error("--file needs --arfcn and --center")
-        res = analyse(a.file, a.center, a.arfcn, a.gain, 0, sib1=a.sib1, si=a.si)
+        res = analyse(a.file, a.center, a.arfcn, a.gain, 0, sib1=a.sib1, si=a.si, multi=not a.single and a.sib1)
         print(json.dumps(res))
         return 0 if res and res.get("found") else 2
 
+    offsets = rsrp_offsets()
     arfcns = [int(x) for x in a.arfcns.split(",")] if a.arfcns else read_list(a.list)
     plan = plan_sib1(arfcns) if a.sib1 else plan_captures(arfcns)
     if a.secs is None:
@@ -330,75 +382,88 @@ def main():
         print("[nr] the persistent lte_sib_decoder does not run at 30.72 MSPS: stop it (sib-scan without -P) or "
               "start it with -r 30.72e6", flush=True)
         return 1
-    d = gsm_scan.tmp_dir(len(plan) * n * 4 + 50e6)
-    files = [os.path.join(d, "nr_%d_%d.sc16" % (os.getpid(), i)) for i in range(len(plan))]
-    for f in files:
-        try:
-            os.unlink(f)
-        except OSError:
-            pass
-    rec = (DaemonRec if use_dec else BladeRFCli)(plan, files, n, a.ppm, a.gain)
-    if use_dec:
-        print("[nr] using the open lte_sib_decoder (no new open of the bladeRF)", flush=True)
-
     conn = readings_db.connect(a.readings_db)
     scan_id = readings_db.new_scan(conn, None, a.ppm or None, "nr_scan --arfcns %s" % ",".join(map(str, arfcns)))
     print("scan id: %d" % scan_id, flush=True)
-    t0, cells, failed = time.monotonic(), 0, 0
-    try:
-        rec.start()
-        for i, (centre, g, ns) in enumerate(plan):
-            if not rec.wait(i):
-                print("[nr] capture at %.2f MHz failed" % (centre / 1e6), flush=True)
-                failed += 1
-                continue
-            gain = a.gain if a.gain is not None else g
-            loc = location.current(a.location_file)
-            for arfcn in ns:
-                res = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1, si=a.si)
-                if res and res.get("found"):
-                    save(conn, scan_id, res, loc)
-                    cells += 1
-                    m = res["mib"]
-                    print("[nr] NR-ARFCN %d (%s %.2f MHz): PCI %d, SSB %d, RSRP %s dBm, SNR %.1f dB, CFO %d Hz, "
-                          "SFN %d, CORESET0 %d, SS0 %d%s" % (
-                              arfcn, band_of(nr_arfcn_to_hz(arfcn)), nr_arfcn_to_hz(arfcn) / 1e6, res["pci"],
-                              res["ssb_idx"], res.get("rsrp_dbm", "?"), res["snr_db"], res["cfo_hz"],
-                              m["systemFrameNumber"], m["controlResourceSetZero"], m["searchSpaceZero"],
-                              " (BARRED)" if m["cellBarred"] else ""), flush=True)
-                    s1 = res.get("sib1")
-                    if s1 and s1.get("ok"):
-                        print("[nr]   SIB1: PLMN %s-%s, TAC %s, NCI %d (gNB %d, cell %d)  [%s]" % (
-                            s1["mcc"], s1["mnc"], s1["tac"] if s1["tac"] is not None else "-", s1["nci"], s1["gnb"], s1["nci"] & 0xfff,
-                            s1["geometry"]), flush=True)
-                    elif s1:
-                        print("[nr]   SIB1: not decoded (%s)" % s1.get("why"), flush=True)
-                    if a.si and s1 and s1.get("ok"):
-                        got = sorted({k for m in res.get("si", []) for it in m.get("items", []) for k in it})
-                        want = sorted({b for sc in res.get("si_sched", []) if sc["broadcasting"] for b in sc["sibs"]})
-                        per = ", ".join("%s every %d fr" % ("+".join(sc["sibs"]), sc["periodicity_frames"])
-                                        for sc in res.get("si_sched", []) if sc["broadcasting"])
-                        print("[nr]   SI: got %s; announced %s (%s)%s" % (
-                            " ".join(got) or "none", " ".join(want) or "none", per or "-",
-                            "" if res.get("si_search_space", 0) == 0 else
-                            " [SI search space %d: %s]" % (res["si_search_space"], "its own occasions" if res.get("si_ss") else "not usable, SS0 tried")), flush=True)
-                else:
-                    print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
-            if a.keep:
-                os.makedirs(a.keep, exist_ok=True)
-                shutil.copy(files[i], os.path.join(a.keep, "nr.%s.%d.%.3fMHz.30.72MSPS.sc16" % (
-                    time.strftime("%H%M%S"), i, centre / 1e6)))
-            os.unlink(files[i])
-    finally:
-        rec.stop()
+    t0, cells, failed, planned = time.monotonic(), 0, 0, 0
+    checked = set(arfcns)
+    for rnd in range(MAX_ROUNDS):
+        neigh = set()
+        planned += len(plan)
+        d = gsm_scan.tmp_dir(len(plan) * n * 4 + 50e6)
+        files = [os.path.join(d, "nr_%d_%d.sc16" % (os.getpid(), i)) for i in range(len(plan))]
         for f in files:
             try:
                 os.unlink(f)
             except OSError:
                 pass
-        readings_db.end_scan(conn, scan_id)
+        rec = (DaemonRec if use_dec else BladeRFCli)(plan, files, n, a.ppm, a.gain)
+        if use_dec:
+            print("[nr] using the open lte_sib_decoder (no new open of the bladeRF)", flush=True)
+
+        try:
+            rec.start()
+            for i, (centre, g, ns) in enumerate(plan):
+                if not rec.wait(i):
+                    print("[nr] capture at %.2f MHz failed" % (centre / 1e6), flush=True)
+                    failed += 1
+                    continue
+                gain = a.gain if a.gain is not None else g
+                loc = location.current(a.location_file)
+                for arfcn in ns:
+                    top = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1, si=a.si, multi=not a.single and a.sib1,
+                                  offset_db=offsets.get(band_of(nr_arfcn_to_hz(arfcn)), 0.0))
+                    for k, res in enumerate([top] + ((top or {}).get("others") or [])):
+                        if res and res.get("found"):
+                            save(conn, scan_id, res, loc)
+                            neigh |= sib4_carriers(res)
+                            cells += 1
+                            m = res["mib"]
+                            print("[nr] NR-ARFCN %d (%s %.2f MHz): PCI %d, SSB %d, RSRP %s dBm, SNR %.1f dB, CFO %d Hz, "
+                                  "SFN %d, CORESET0 %d, SS0 %d%s%s" % (
+                                      arfcn, band_of(nr_arfcn_to_hz(arfcn)), nr_arfcn_to_hz(arfcn) / 1e6, res["pci"],
+                                      res["ssb_idx"], res.get("rsrp_dbm", "?"), res["snr_db"], res["cfo_hz"],
+                                      m["systemFrameNumber"], m["controlResourceSetZero"], m["searchSpaceZero"],
+                                      " (BARRED)" if m["cellBarred"] else "", "  [additional cell %d on this carrier]" % k if k else ""), flush=True)
+                            s1 = res.get("sib1")
+                            if s1 and s1.get("ok"):
+                                print("[nr]   SIB1: PLMN %s-%s, TAC %s, NCI %d (gNB %d, cell %d)  [%s]" % (
+                                    s1["mcc"], s1["mnc"], s1["tac"] if s1["tac"] is not None else "-", s1["nci"], s1["gnb"], s1["nci"] & 0xfff,
+                                    s1["geometry"]), flush=True)
+                            elif s1:
+                                print("[nr]   SIB1: not decoded (%s)" % s1.get("why"), flush=True)
+                            if a.si and s1 and s1.get("ok"):
+                                got = sorted({k for m in res.get("si", []) for it in m.get("items", []) for k in it})
+                                want = sorted({b for sc in res.get("si_sched", []) if sc["broadcasting"] for b in sc["sibs"]})
+                                per = ", ".join("%s every %d fr" % ("+".join(sc["sibs"]), sc["periodicity_frames"])
+                                                for sc in res.get("si_sched", []) if sc["broadcasting"])
+                                print("[nr]   SI: got %s; announced %s (%s)%s" % (
+                                    " ".join(got) or "none", " ".join(want) or "none", per or "-",
+                                    "" if res.get("si_search_space", 0) == 0 else
+                                    " [SI search space %d: %s]" % (res["si_search_space"], "its own occasions" if res.get("si_ss") else "not usable, SS0 tried")), flush=True)
+                        else:
+                            print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
+                if a.keep:
+                    os.makedirs(a.keep, exist_ok=True)
+                    shutil.copy(files[i], os.path.join(a.keep, "nr.%s.%d.%.3fMHz.30.72MSPS.sc16" % (
+                        time.strftime("%H%M%S"), i, centre / 1e6)))
+                os.unlink(files[i])
+        finally:
+            rec.stop()
+            for f in files:
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+        extra = sorted(n for n in neigh if n not in checked and plausible_ssb(n))
+        if not extra or a.no_neighbours or not a.sib1:
+            break
+        print("[nr] SIB4 neighbours to check: %s" % " ".join("%d (%s)" % (n, band_of(nr_arfcn_to_hz(n))) for n in extra), flush=True)
+        checked |= set(extra)
+        plan = plan_sib1(extra)
+    readings_db.end_scan(conn, scan_id)
     print("[nr] %d cells in %.0f s" % (cells, time.monotonic() - t0), flush=True)
-    if failed and failed == len(plan):
+    if failed and failed == planned:
         print("[nr] every capture failed: is the bladeRF connected?", flush=True)
         return 1
     return 0

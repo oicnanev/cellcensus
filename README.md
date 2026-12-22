@@ -1964,6 +1964,50 @@ Changes in this fork, newest last, with the reason for each.
     fill with 5G badges and the log with `[nr] ...` lines; then tick "Also 5G" with the
     Portugal preset and check that LTE, 2G and 5G steps run in order.
 
+67. **5G NR: SIB4 neighbours, second cell per carrier, RSRP offsets** (2026-12-22).
+    *Neighbours*: `nr_scan.py` (with `--si`) reads the `dl-CarrierFreq` of every
+    `interFreqCarrierFreqList` in the SIB4 of the cells it decoded and checks the ones it
+    did not have yet in a further round (at most 3 rounds: the list, its neighbours, theirs),
+    keeping those inside a known NR band and on the synchronisation raster (n78/n77: every
+    96th NR-ARFCN from 600000, so no capture is wasted on a value that cannot be an SSB).
+    The log says `[nr] SIB4 neighbours to check: ...`; `--no-neighbours` turns it off. The
+    web app gets it for free, and the cells found are learned (the list adds every NR-ARFCN
+    that gave a reading). SIB5 (E-UTRA neighbours) is not used. *Second cell per carrier*:
+    `worker/ssb_exclude_nid2.patch` (srsRAN) lets the SSB search skip given N_id_2 values;
+    `nr_ssb_scan -m` searches again without the N_id_2 of the strongest cell (twice at most) and
+    reports the cells it finds under `"others"`, each decoded like the first (MIB, SIB1, SIB2-5);
+    `nr_scan.py` saves each as its own reading (log marker `[additional cell N on this carrier]`;
+    `--single` turns it off). It finds cells whose PCI differs mod 3 (sectors of one site usually
+    do) and are not below the strongest one's PSS correlation noise; two cells with the same PCI
+    mod 3 stay invisible. Tested in the cloud on a synthetic mix (srsRAN's real SIB1 capture plus a
+    generated SSB of PCI 501, 2.7 dB weaker): without `-m` only PCI 500, with `-m` PCI 501 in
+    `others` with its MIB (SFN right); not yet on air. *RSRP offsets*: no calibration reference was
+    available, so the mechanism is there but the table is empty: `vol/helpers/rsrp_offsets_nr.json`
+    (`{"n78": -3.5}`, dB added per band; `nr_scan.py` passes them to `nr_ssb_scan -O`). To
+    measure one: same cell, same place, reference RSRP (phone field-test mode, Securcube) minus the
+    CellCensus RSRP, median over several cells of the band; then write it in the file.
+    **Tested on air (VM, 2026-12-22)**: full list `--si` 69.7 s with `-m` (7 cells, 1 additional) vs 60.7 s
+    with `--single` (6 cells); the additional cell of 648480 decoded MIB, SIB1 and every announced SIB;
+    a forced run with three carriers found a third cell (SNR -4 dB, SIB1 and SIB2/3/5 decoded, so real) and
+    the "5G only" web run showed up to 3 cells on one carrier as separate rows; the number of cells per
+    carrier varies between runs (cells alternate as the strongest). SIB4 rounds: none in the full list
+    (the advertised carriers were already in it); forced run: one round, 3 new carriers, all gave a cell, +20 s.
+    BW column: 10/20/100/90 MHz, old readings back-filled. Open: on 641376 the strongest cell (SNR 9) once gave
+    no SIB1 while a weaker one did (co-channel interference? keep a capture with `--keep` next time).
+    **SIB1 PDCCH correlation threshold (2026-12-22)**: 10 consecutive captures of 641376 gave SIB1 in only 4/10
+    (SNR -5 to 9 dB; `no_sib1_found`, 9360 tries, no PDCCH candidate above DMRS correlation 0.42, best at the
+    expected slot/symbol). srsRAN skips candidates below 0.5; the SI pass already used 0.2. The same ten
+    captures with 0.2 in the SIB1 pass: 9/10, the four that decoded before are byte-identical, +0.5-0.8 s on
+    the failing ones (found by the VM session on a temporary copy). Now `args.pdcch_dmrs_corr_thr = 0.2` at
+    initialisation (`nr_sib1.h`), for SIB1 and SI. Still the DCI CRC that accepts or rejects a candidate.
+    **Confirmed on air (VM, 2 full lists with `--si`)**: every cell found gave SIB1 and every announced SIB
+    (5/5 and 7/7, 641376 at SNR -3.9 and 1.8 dB included), 71.3 s and 75.7 s (was 69.7 s, +2-6 s), and no false
+    SIB1: PLMN, TAC and NCI identical for the same cell across runs, no NCI on two PCIs.
+    **Test checklist (VM, bladeRF)**: 1) `nr_scan.py --si` on the Portugal list: the log must show
+    the SIB4 neighbour rounds (cells already in the list are not repeated) and the total time;
+    2) look for `[additional cell N on this carrier]` lines (count them, and check that the main cell of
+    each carrier is unchanged vs. `--single`); 3) no identifiers in the report.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

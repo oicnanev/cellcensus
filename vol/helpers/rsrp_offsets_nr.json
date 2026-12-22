@@ -1,0 +1,1 @@
+{"_comment": "dB added to the 5G RSRP of nr_scan.py per band, e.g. {\"n78\": -3.5, \"n28\": 1.0}. Measure: reference RSRP (phone, Securcube) minus the CellCensus RSRP of the same cell at the same place, median over several cells of that band. Empty = uncalibrated (README 67)."}
