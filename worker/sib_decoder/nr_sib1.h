@@ -102,6 +102,7 @@ struct Out {
   std::vector<SiSched> si_sched;     // from the SIB1
   uint32_t             si_win_slots = 0;
   SiSs                 si_ss;
+  int                  offset_to_point_a = -1; // SIB1 frequencyInfoDL.offsetToPointA (RBs of 15 kHz in FR1)
   std::vector<TimeRa>  pdsch_ra; // pdsch-ConfigCommon of the SIB1 (used for SI messages in a non-zero search space)
   int                  si_ss_id = 0; // searchSpaceOtherSystemInformation (only 0 = the SS0 occasions is implemented)
   std::vector<SiMsg>   si;
@@ -171,6 +172,7 @@ private:
   cf_t*                   saved_sf_ = nullptr;
   uint32_t sz_ = 0, N_ = 0, nrb_ = 0, r0_ = 2, sfn_dbg_ = 0;
   std::vector<TimeRa> pdsch_ra_;
+  int      crb_cs_ = -1; // common RB index (point A = 0) of CORESET0's lowest RB, from the SIB1; -1 unknown
   bool     use_si_ss_ = false; // SI DCIs come from searchSpaceOtherSystemInformation != 0
   uint8_t  si_ss_cand_[5] = {};
   bool     si_stage_ = false; // second pass (SI messages) after SIB1 is known
@@ -317,6 +319,7 @@ inline bool Decoder::decode_sib1(Out& out, const uint8_t* payload, uint32_t nbyt
     const auto& pc = sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdcch_cfg_common;
     if (pc.type() == asn1::setup_release_opts::setup && pc.setup().search_space_other_sys_info_present) {
       out.si_ss_id = pc.setup().search_space_other_sys_info;
+      out.offset_to_point_a = sib1.serving_cell_cfg_common.dl_cfg_common.freq_info_dl.offset_to_point_a;
       const auto& pdc = sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdsch_cfg_common;
       if (sib1.serving_cell_cfg_common.dl_cfg_common.init_dl_bwp.pdsch_cfg_common_present &&
           pdc.type() == asn1::setup_release_opts::setup) {
@@ -515,6 +518,18 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
         }
       }
     }
+    if (nd < 1 && in_.verbose && si_stage_) {
+      // diagnostic: is the PDCCH of this occasion a paging DCI (P-RNTI) rather than an SI one?
+      srsran_dci_dl_nr_t pdci = {};
+      ue_.sf_symbols[0]       = grid_ + (size_t)first_sym * stride;
+      int np                  = srsran_ue_dl_nr_find_dl_dci(&ue_, &slot, SRSRAN_PRNTI, srsran_rnti_type_p, &pdci, 1);
+      ue_.sf_symbols[0]       = grid_;
+      if (np > 0) {
+        char str[512] = {};
+        srsran_dci_dl_nr_to_str(&ue_.dci, &pdci, str, sizeof(str));
+        fprintf(stderr, "  P-RNTI DCI at slot %u sym %u: %s\n", slot_n, first_sym, str);
+      }
+    }
     if (nd < 1) {
       continue;
     }
@@ -544,6 +559,12 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
     // srsRAN takes the grant's S/L from hl.typeA_pos but never copies it to the DMRS config: without this a
     // 'pos3' cell (DMRS at symbol 3, PDSCH from symbol 3) gets its DMRS at symbol 2 and the RE counts disagree
     cfg.dmrs.typeA_pos = hl.typeA_pos;
+    if (si_stage_ && use_si_ss_ && crb_cs_ >= 0) {
+      // TS 38.211 7.4.1.1.2: the DMRS sequence is indexed from CORESET0's lowest RB only for the PDSCH of a Type0-PDCCH
+      // search space (SIB1); every other SI message counts from common RB 0. srsRAN subtracts reference_point_k_rb
+      // from the grid RB index (grid RB r0_ = CORESET0 start), so a negative value adds the CRB offset.
+      cfg.dmrs.reference_point_k_rb = (uint32_t)((int)r0_ - crb_cs_);
+    }
     srsran_softbuffer_rx_reset(&sb_);
     cfg.grant.tb[0].softbuffer.rx = &sb_;
     srsran_pdsch_res_nr_t res     = {};
@@ -619,6 +640,10 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
   if (out.si_ss_id != 0 && sss.valid && !in_.si_test) {
     use_si_ss_ = true;
     pdsch_ra_  = out.pdsch_ra;
+    // pointA = (CRB containing SSB subcarrier 0) - offsetToPointA * 12 * 15 kHz; CORESET0 starts cs.off RBs below that CRB
+    crb_cs_ = out.offset_to_point_a >= 0
+                  ? (int)std::lround(out.offset_to_point_a * 15.0 / in_.scs_c_khz) - (int)cs.off
+                  : -1;
     for (int i = 0; i < 5; i++) si_ss_cand_[i] = sss.cand[i];
   }
   const double drift = in_.centre_hz > 0 ? in_.cfo_hz / in_.centre_hz : 0.0;

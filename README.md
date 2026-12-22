@@ -1846,6 +1846,20 @@ Changes in this fork, newest last, with the reason for each.
     keeps the bladeRF open, so `nr_scan.py` in another container cannot capture
     until the web app is idle/restarted.
 
+    **DMRS reference point of the other SI messages (VM analysis, 648480):** the
+    PDSCH DMRS sequence is indexed from CORESET0's lowest RB only for a PDSCH of a
+    Type0-PDCCH search space (SIB1); every other SI message counts from common RB 0
+    (TS 38.211 7.4.1.1.2; srsRAN applies the CORESET0 reference to every SI-RNTI).
+    A wrong sequence offset gives a bad channel estimate and always a CRC failure.
+    When the SI comes from `searchSpaceOtherSystemInformation != 0` the decoder now
+    offsets the sequence by the CRB index of CORESET0's lowest RB
+    (`offsetToPointA * 15 kHz / scs - CORESET0 offset`, from the SIB1 and the MIB):
+    srsRAN subtracts `reference_point_k_rb` from the grid RB index, so a negative
+    value adds it. Unverified on air. For 154570 the VM found two separate AL4
+    PDCCHs (CCE 0 and 4, DMRS corr up to 0.93) in the first frame of each SI window
+    that do not pass the SI-RNTI CRC (the configured candidate is one AL8): `-v` now
+    also tries the P-RNTI on those occasions and prints a paging DCI if it finds one.
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).
