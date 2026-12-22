@@ -66,5 +66,21 @@ for n, (lat, lon) in enumerate(ROUTE):
             })
         readings_db.update_reading(conn, rid, **fields)
         conn.execute("UPDATE readings SET updated = ? WHERE id = ?", (t, rid))
+
+    # 5G NR (fictitious): one n78 and one n28 SSB per walk position
+    for k, (arfcn, band, freq) in enumerate([(641376, "n78", 3620.64), (154570, "n28", 772.85)]):
+        if random.random() < 0.15:
+            continue
+        t = (start + timedelta(seconds=280 + 8 * k)).isoformat(timespec="seconds")
+        loc = {"lat": lat + random.uniform(-4e-5, 4e-5), "lon": lon + random.uniform(-4e-5, 4e-5),
+               "accuracy": 5.0, "source": "gpsd", "time": t}
+        rid = readings_db.create_reading(conn, scan, arfcn, band, freq, loc, detection="decoder")
+        nci = (900000 + 17 * k + n) << 12 | (3 + k)
+        readings_db.update_reading(
+            conn, rid, rat="NR", pci=300 + 11 * k + n, rsrp=round(random.uniform(-105, -80), 1), time=t, updated=t,
+            mcc="001", mnc="01", plmns="001-01", tac=200 + k, eci=nci, enb_id=nci >> 12, cell_id=nci & 0xFFF,
+            cgi="001-01-%d" % nci,
+            mib=json.dumps({"systemFrameNumber": 100, "note": "fictitious demo data"}),
+            sib1=json.dumps({"note": "fictitious demo data"}), sib2=json.dumps({"note": "fictitious demo data"}))
 conn.commit()
 print("demo database:", path)

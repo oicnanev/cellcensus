@@ -360,5 +360,8 @@ cannot be tested end-to-end without it.
     patches si_time_ra_0a (TDRA row 2), pdcch_crc_residual (diagnostic) and the DMRS reference fix
     (CRB0 for type 0A SI, in nr_sib1.h). Not done: web app display of NR (tech badge, README decision
     to come), SI search spaces in a CORESET other than 0, SI periods > 1.3 s capture.
+    **Web app tech badge done 2026-12-22** (README 65): Tech column 5G/4G/2G badge, B20/n78/GSM900 band
+    notation, Technology filter, default sort tech first (5G first). Still no web-app way to run NR scans
+    (`nr_scan.py` is CLI only: next step if wanted).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

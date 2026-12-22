@@ -211,6 +211,7 @@ SUMMARY_COLS = ("id, scan_id, time, updated, earfcn, band, dl_freq_mhz, pci, mcc
 
 def summarize(row):
     d = dict(row)
+    d["rat"] = d["rat"] or "LTE"  # NULL means LTE in the database
     d["sibs"] = [int(s[3:]) for s in readings_db.SIBS if d.pop("has_" + s)]
     # GSM: names of the system information messages decoded, not the whole JSON
     gsm = d.pop("gsm")

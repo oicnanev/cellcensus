@@ -149,6 +149,9 @@
         <label>Scan
           <select id="scan-filter"><option value="">all</option></select>
         </label>
+        <label>Technology
+          <select id="tech-filter"><option value="">all</option><option value="5G">5G (NR)</option><option value="4G">4G (LTE)</option><option value="2G">2G (GSM)</option></select>
+        </label>
         <span id="count" class="muted"></span>
         <span class="table-actions">
           <button id="export-csv" type="button" title="the scan chosen in Scan, or all of them: every column, MIB/SIBs as JSON">Export CSV</button>
@@ -159,10 +162,10 @@
         <table id="readings">
           <thead>
             <tr>
-              <th data-sort="time">Time</th><th data-sort="band">Band</th><th data-sort="freq">Frequency</th>
-              <th data-sort="bw">BW</th><th data-sort="earfcn" title="EARFCN (LTE) or ARFCN (GSM)">(E)ARFCN</th><th data-sort="pci" title="PCI (LTE) or BSIC (GSM)">PCI/BSIC</th>
-              <th data-sort="cgi">CGI</th><th data-sort="plmns">PLMNs</th><th data-sort="tac" title="TAC (LTE) or LAC (GSM)">TAC/LAC</th>
-              <th data-sort="enb">eNB</th><th data-sort="cell">Cell</th><th data-sort="rsrp" title="LTE: RSRP; GSM: RSSI of the BCCH carrier (RxLev). dBm, not calibrated: compare LTE with LTE and GSM with GSM, of one SDR">RSRP / RSSI</th>
+              <th data-sort="time">Time</th><th data-sort="tech" title="2G (GSM), 4G (LTE) or 5G (NR)">Tech</th><th data-sort="band" title="LTE: B20; NR: n78; GSM: GSM900 / DCS1800">Band</th><th data-sort="freq">Frequency</th>
+              <th data-sort="bw">BW</th><th data-sort="earfcn" title="EARFCN (LTE), ARFCN (GSM) or NR-ARFCN of the SSB (NR)">(E)ARFCN</th><th data-sort="pci" title="PCI (LTE, NR) or BSIC (GSM)">PCI/BSIC</th>
+              <th data-sort="cgi">CGI</th><th data-sort="plmns">PLMNs</th><th data-sort="tac" title="TAC (LTE, NR) or LAC (GSM)">TAC/LAC</th>
+              <th data-sort="enb" title="eNB ID (LTE) or gNB ID (NR)">eNB/gNB</th><th data-sort="cell">Cell</th><th data-sort="rsrp" title="LTE: RSRP; GSM: RSSI of the BCCH carrier (RxLev). dBm, not calibrated: compare LTE with LTE and GSM with GSM, of one SDR">RSRP / RSSI</th>
               <th data-sort="sibs">SIBs / SIs</th><th data-sort="location">Location</th>
             </tr>
           </thead>

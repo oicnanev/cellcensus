@@ -1919,6 +1919,22 @@ Changes in this fork, newest last, with the reason for each.
     5. `sqlite3 /tmp/nr.sqlite 'select earfcn, sib2 is not null, sib3 is not null,
        sib4 is not null, sib5 is not null from readings'` to check the DB columns.
 
+65. **Web app: technology and band notation** (2026-12-22). Every reading shows its
+    technology as a coloured badge, **5G** (NR, violet), **4G** (LTE, blue) or
+    **2G** (GSM, amber), in a new "Tech" column before the band; the band uses the
+    3GPP notation of each system: `B20` (LTE), `n78` (NR), `GSM900` / `DCS1800`
+    (the numbers collide: B1/n1, B3/n3, B28/n28 are the same frequencies on
+    different technologies, so the band alone does not say what was heard). The
+    same badge is in the map popups, and the marker ring takes the colour of the
+    technology of the strongest reading at that place. A "Technology" filter next
+    to the scan filter; the default sort is technology first (5G, 4G, 2G), newest
+    first inside each (a saved sort in the browser still wins; the Tech column sorts
+    like the others). The reading detail of an NR cell says NR-ARFCN / SSB
+    frequency / NCI / gNB ID instead of EARFCN / DL frequency / ECI / eNB ID. The
+    server now reports `rat` as `LTE` for old rows (NULL in the database).
+    The demo database (`vol/webapp/demo/make_demo_db.py`, fictitious data) has NR
+    readings too. After pulling: `sudo systemctl restart cellcensus-webapp`.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
