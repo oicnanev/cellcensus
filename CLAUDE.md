@@ -372,5 +372,7 @@ cannot be tested end-to-end without it.
     `--no-long`/`--long-secs`), adding only missing SIBs; helpers cloud-tested, recording path NOT yet run on air.
     **2026-12-22 (README 70)**: `lte_sib_decoder` prints the hex payload of BCCH-DL-SCH messages that do not unpack (57 ASN.1
     failures at the new place, all LTE); needs an image rebuild, not run yet.
+    **2026-12-22 (README 71)**: all-zero PDSCH blocks (CRC passes) are now a CRC failure in `lte_sib_decoder` (they had produced a
+    fake all-minimum SIB2 and the ASN.1 failure spam); image rebuild needed, not run on air yet.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

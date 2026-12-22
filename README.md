@@ -2054,6 +2054,19 @@ Changes in this fork, newest last, with the reason for each.
     look like noise, it is a CRC false positive. Needs `docker compose build` (image rebuild);
     syntax-checked only, not run.
 
+71. **LTE decoder: an all-zero transport block is not a message** (2026-12-22). The payload
+    logging of decision 70 showed what the "Decoding failure" lines at a new place were:
+    22-byte blocks of zeros (3 in a row, 10 ms apart, 6200) that passed the PDSCH CRC. The
+    CRC-24 of an all-zero block is zero, so noise that decodes to zeros "passes". A longer
+    block of zeros even unpacks as a SIB2 with every field at its minimum: one such SIB2 had
+    been saved (1 of 99 SIB2 in the author's database; cleared by hand, see below).
+    `decode_si` now sets `crc = false` for a block of zeros, so the soft buffer and the other
+    redundancy versions go on, and prints `EARFCN n: all-zero payload with a good CRC ignored (N
+    bytes)` (first 2 per carrier). The 13 "up to 32 bits" lines (no payload shown) are a
+    separate matter, not yet understood. Needs an image rebuild; syntax-checked only.
+    Cleaning a wrong SIB2 from a database: `UPDATE readings SET sib2 = NULL WHERE id = <n>`
+    (back the file up first).
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
