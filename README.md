@@ -2043,6 +2043,17 @@ Changes in this fork, newest last, with the reason for each.
     may never trigger; to force it on the VM use `--si-secs 0.4` (SIB4/5 are then
     missing on purpose) and check that the long capture brings them in.
 
+70. **LTE decoder: payload of a BCCH-DL-SCH that does not unpack** (2026-12-22). On the
+    first run at a new place the web app log had 57 srsRAN "Decoding failure" lines, all from
+    `lte_sib_decoder` (6200: 30, 1700: 22, a few elsewhere), and no payload to tell what
+    they were (SI message with SIB2 failing at `ue-TimersAndConstants.t311`, or "unpacking up
+    to 32 bits"); every SIB of those carriers arrived anyway. Now `handle_dlsch` prints, when
+    the CRC is good but the ASN.1 does not unpack, `EARFCN n: BCCH-DL-SCH payload did not
+    unpack (N bytes): <hex>` (first 48 bytes, at most 5 per carrier). Next time: if the hex is
+    a SIB2 with an extension the pinned srsRAN does not know, it is harmless; if the bytes
+    look like noise, it is a CRC false positive. Needs `docker compose build` (image rebuild);
+    syntax-checked only, not run.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
