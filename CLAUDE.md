@@ -345,5 +345,12 @@ cannot be tested end-to-end without it.
        bandwidth; 5G MIB is real). Pending: when the bladeRF + VM are available,
        compare a Securcube CSV with a CellCensus run at the same place and time,
        cell by cell (CGI, SIBs, count). Do not commit their CSV (location data).
+    **Phase 2 (SIB1) done 2026-12-22** (README 64): `worker/sib_decoder/nr_sib1.h`
+    (own OFDM demod + phase compensation, CORESET0 tables 13-1/13-4, SS0 table 13-11,
+    DCI 1_0 SI-RNTI, PDSCH, rrc_nr ASN.1), `nr_ssb_scan -1`, `nr_scan.py --sib1` (one
+    capture per SSB), `worker/pdcch_start_symbol.patch`. Validated in the cloud at
+    15 kHz on srsRAN's real-SIB1 capture (`nr_sib1_selftest`); 30 kHz (n78) NOT yet
+    validated on air. Next: on-air test in the VM via the VM session (checklist in
+    README 64), then phase 3 (SI messages SIB2-5).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

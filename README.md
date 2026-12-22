@@ -1683,6 +1683,72 @@ Changes in this fork, newest last, with the reason for each.
        and RSRP with the other scanner at the same place.
     5. Paste the output (the `[nr]` lines) back; do not commit the readings.
 
+64. **5G NR, phase 2: SIB1 (PLMN, TAC, NCI)** (2026-12-22). `nr_ssb_scan -1` (and
+    `nr_scan.py --sib1`) go on from the MIB to the SIB1 and give the NR cell
+    identity. Implemented in `worker/sib_decoder/nr_sib1.h` on srsRAN's `ue_dl_nr`
+    (PDCCH search, DCI 1_0, PDSCH, LDPC) and its ASN.1 (`rrc_nr`); what srsRAN
+    does not give is done there:
+    - **CORESET0** table for {30,30} kHz (TS 38.213 Table 13-4, typed from the
+      spec, n78) and {15,15} (Table 13-1; same as srsRAN's); other {SSB, common
+      SCS} pairs are reported as `coreset0_table_unsupported`. Its lowest RB is
+      `offset` RBs below the common RB that holds SSB subcarrier 0 minus
+      `k_SSB` (15 kHz units in FR1; `scs_common` is tried as a fallback unit).
+      `k_SSB` > 23 means this SSB has no SIB1 (reported as such, not an error).
+    - **SearchSpace0** timing (Table 13-11, FR1, pattern 1): slots `n0` and
+      `n0+1` of the frames whose SFN parity matches, first symbol 0, 1, 2 or
+      N_CORESET (odd SSB with two sets per slot). srsRAN has none of it.
+    - **Frame timing** from the SSB: `t_offset` (start of the CP of the first
+      SSB symbol) minus the position of that symbol in its half frame, with the
+      exact NR cyclic prefixes (the long CP adds 16 samples at 30.72 MSPS for
+      every numerology). Hypotheses tried if the first fails: one CP earlier/later.
+    - **Own OFDM demodulator**: srsRAN's `ue_dl_nr` FFT only does 15 kHz, so the
+      grid is built here (FFTW), after a digital shift of the capture to a
+      *virtual carrier* of CORESET0 width + 4 RB (2 RB guard each side), CFO
+      removal (from the SSB), a window starting half a CP early, and the
+      **phase compensation** of TS 38.211 5.4 (the carrier phase restarts at
+      each symbol; without it the PDSCH DMRS of different symbols do not agree).
+    - **CORESET not starting at symbol 0**: srsRAN's PDCCH DMRS assumes it does.
+      `worker/pdcch_start_symbol.patch` adds `srsran_coreset_t.start_symbol`
+      (used for the DMRS scrambling) and the grid handed to the PDCCH search is
+      the slot grid advanced by that many symbols.
+    - **DCI padding**: the DCI 1_0 size depends on the initial UL BWP, unknown
+      before SIB1: usual sizes (24, 25, 51, 52, 79, 106, 133, 162, 217, 245, 273
+      RB, and CORESET0's) are tried until a CRC passes.
+    - The SIB1 is saved in the readings as `mcc`, `mnc`, `plmns`, `tac`, `eci`
+      (= NCI, 36 bit), `enb_id` (= NCI >> 12), `cell_id` (= NCI & 0xfff), `cgi`
+      (`MCC-MNC-NCI`) and the `sib1` JSON. srsRAN's JSON writer leaves `{{` where
+      a choice has no name: it is rewritten as `{"setup":{`.
+    - `nr_scan.py --sib1`: **one capture per SSB** (0.12 s after the 50 ms
+      settling), centred 2.52 MHz below the SSB: CORESET0 (up to 17.3 MHz, mostly
+      below the SSB) then lies inside the +-13.8 MHz usable at 30.72 MSPS and the
+      SDR's DC spike stays out of the PSS/SSS. Without `--sib1` nothing changes.
+
+    **Tested in the cloud (no bladeRF there):** srsRAN's capture
+    `ue_dl_nr_pci500_rb52_si_coreset0_idx6_s15.36e6.dat` has an SSB and a real
+    SIB1 in the same subframe. `nr_ssb_scan -1` on it finds the SSB, derives
+    k_SSB = 6, CORESET0 idx 6, SS0 idx 0 from the MIB, gets the frame timing from
+    `t_offset` (no timing hypothesis needed), and decodes the SIB1 (PLMN
+    001-01, TAC 100, NCI 0x1234501 — a test cell). That validates the SSB timing, k_SSB,
+    CORESET0 and SS0 maths, the demodulator, the PDCCH/PDSCH and the ASN.1 at
+    15 kHz. **Not validated: 30 kHz** (n78): the CORESET0 table 13-4, long CP at
+    30 kHz and the symbol offsets of the SS0 rows with first symbol > 0 only
+    follow from the spec. The first on-air n78 run decides.
+
+    **Phase 2 test checklist (VM, bladeRF connected):**
+    1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
+       is rebuilt, ~15-20 min on arm64).
+    2. Self-test, inside the container, no radio needed:
+       `nr_sib1_selftest -i /srsRAN_4G/lib/src/phy/ue/test/ue_dl_nr_pci500_rb52_si_coreset0_idx6_s15.36e6.dat -r 15.36e6 -c 1842.5e6 -s 1840.25e6 -p 500 -C 6 -k 6 -n 0`
+       must print `ok=1` and `mcc=001 mnc=01 tac=100`.
+    3. `python3 scripts/nr_scan.py --sib1 --arfcns 648480 --gain 50 -R /tmp/nr.sqlite`
+       (n78): expect the `[nr]` PCI line plus `SIB1: PLMN ..., TAC ..., NCI ...`;
+       if `SIB1: not decoded (<why>)`, add `--keep /tmp/nr` and paste the lines
+       (`no_sib1_found` with `tries` > 0 means the geometry is wrong or the signal
+       too weak; compare with the Securcube TAC/NCI of that cell).
+    4. Same for the other decoded cells (n28 154570 and 156750, n1 431070, n78
+       641376); then the whole list with `--sib1`.
+    5. Paste the output back; do not commit readings, PCIs, TACs or NCIs.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

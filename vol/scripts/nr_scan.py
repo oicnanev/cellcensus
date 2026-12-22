@@ -113,6 +113,21 @@ def plan_captures(arfcns):
     return plan
 
 
+# SIB1 mode: CORESET0 is up to 17.3 MHz wide and sits around the SSB (4.4-6.9 MHz below its lower edge at most), so
+# every SSB gets its own capture, centred 2.52 MHz (84 subcarriers of 30 kHz) below the SSB: CORESET0 then lies
+# inside the +-13.8 MHz that are usable at 30.72 MSPS and the SDR's DC spike stays out of the PSS/SSS
+SIB1_SHIFT = 2.52e6
+
+
+def plan_sib1(arfcns):
+    """one capture per SSB: [(centre_hz, default_gain, [arfcn])]"""
+    out = []
+    for n in sorted(set(arfcns)):
+        f = nr_arfcn_to_hz(n)
+        out.append((round((f - SIB1_SHIFT) / 30e3) * 30e3, default_gain(f), [n]))
+    return out
+
+
 def decoder_rate_ok():
     try:  # the daemon's fixed rate is the last field of its .cfg ("... |-r 30.72e6")
         return float(open(gsm_scan.DEC_PREFIX + ".cfg").read().strip().split("|")[-1].split()[-1]) == RATE
@@ -220,9 +235,11 @@ class DaemonRec:
         pass
 
 
-def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16"):
+def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False):
     """run nr_ssb_scan on a capture for one SSB; the JSON line it prints, or None"""
     cmd = [NR_SCAN, "-i", path, "-x", fmt, "-r", "%d" % srate, "-f", "%d" % centre, "-a", str(arfcn), "-k", str(skip)]
+    if sib1:
+        cmd.append("-1")
     if gain is not None:
         cmd += ["-g", str(gain)]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -242,6 +259,12 @@ def save(conn, scan_id, res, loc):
     fields = {"rat": "NR", "pci": res["pci"], "mib": json.dumps(res["mib"])}
     if "rsrp_dbm" in res:
         fields["rsrp"] = res["rsrp_dbm"]
+    s1 = res.get("sib1")
+    if s1 and s1.get("ok"):
+        # NR: eci = NCI (36 bit), enb_id = gNB (NCI >> 12), cell_id = NCI & 0xfff, sib1 = the SIB1 as JSON
+        fields.update(mcc=s1["mcc"], mnc=s1["mnc"], plmns="%s-%s" % (s1["mcc"], s1["mnc"]), tac=s1["tac"],
+                      eci=s1["nci"], enb_id=s1["gnb"], cell_id=s1["nci"] & 0xfff,
+                      cgi="%s-%s-%d" % (s1["mcc"], s1["mnc"], s1["nci"]), sib1=json.dumps(s1["message"]))
     readings_db.update_reading(conn, rid, **fields)
 
 
@@ -250,12 +273,14 @@ def main():
     p.add_argument("-K", "--list", default=DEFAULT_LIST, help="NR-ARFCN list (default helpers/earfcns/nr_portugal.txt)")
     p.add_argument("--arfcns", help="comma separated NR-ARFCN of the SSBs (instead of the list)")
     p.add_argument("--gain", type=float, help="bladeRF gain (default: 15 below 1 GHz, 40 up to 3 GHz, 50 above)")
-    p.add_argument("--secs", type=float, default=0.06, help="capture length (SSB period is 20 ms normally)")
+    p.add_argument("--secs", type=float, help="capture length (default 0.06 s; 0.12 s with --sib1: SIB1 comes every "
+                                              "20 ms in every other frame, and the SSB of a weak cell needs repeats)")
     p.add_argument("--ppm", type=float, default=0.0, help="SDR clock error (positive tunes higher)")
     p.add_argument("-R", "--readings-db", default="/vol/output/readings.sqlite")
     p.add_argument("-L", "--location-file", default=location.LOCATION_FILE)
     p.add_argument("--keep", help="directory where the captures are kept (offline experiments); they hold no "
                                   "identifying data but are large (~7 MB)")
+    p.add_argument("--sib1", action="store_true", help="also decode SIB1 (PLMN, TAC, NCI): one 0.17 s capture per SSB")
     p.add_argument("--dry-run", action="store_true", help="print the capture plan and exit")
     p.add_argument("--file", help="analyse this capture (int16 I/Q, 30.72 MSPS) instead of recording")
     p.add_argument("--arfcn", type=int, help="with --file: the SSB NR-ARFCN")
@@ -265,12 +290,14 @@ def main():
     if a.file:
         if not a.arfcn or not a.center:
             p.error("--file needs --arfcn and --center")
-        res = analyse(a.file, a.center, a.arfcn, a.gain, 0)
+        res = analyse(a.file, a.center, a.arfcn, a.gain, 0, sib1=a.sib1)
         print(json.dumps(res))
         return 0 if res and res.get("found") else 2
 
     arfcns = [int(x) for x in a.arfcns.split(",")] if a.arfcns else read_list(a.list)
-    plan = plan_captures(arfcns)
+    plan = plan_sib1(arfcns) if a.sib1 else plan_captures(arfcns)
+    if a.secs is None:
+        a.secs = 0.12 if a.sib1 else 0.06
     for centre, g, ns in plan:
         print("[nr] capture at %.2f MHz, gain %s: %s" % (centre / 1e6, a.gain if a.gain is not None else g, " ".join(
             "%d (%.2f MHz %s)" % (n, nr_arfcn_to_hz(n) / 1e6, band_of(nr_arfcn_to_hz(n))) for n in ns)), flush=True)
@@ -308,7 +335,7 @@ def main():
             gain = a.gain if a.gain is not None else g
             loc = location.current(a.location_file)
             for arfcn in ns:
-                res = analyse(files[i], centre, arfcn, gain, skip)
+                res = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1)
                 if res and res.get("found"):
                     save(conn, scan_id, res, loc)
                     cells += 1
@@ -319,6 +346,13 @@ def main():
                               res["ssb_idx"], res.get("rsrp_dbm", "?"), res["snr_db"], res["cfo_hz"],
                               m["systemFrameNumber"], m["controlResourceSetZero"], m["searchSpaceZero"],
                               " (BARRED)" if m["cellBarred"] else ""), flush=True)
+                    s1 = res.get("sib1")
+                    if s1 and s1.get("ok"):
+                        print("[nr]   SIB1: PLMN %s-%s, TAC %d, NCI %d (gNB %d, cell %d)  [%s]" % (
+                            s1["mcc"], s1["mnc"], s1["tac"], s1["nci"], s1["gnb"], s1["nci"] & 0xfff,
+                            s1["geometry"]), flush=True)
+                    elif s1:
+                        print("[nr]   SIB1: not decoded (%s)" % s1.get("why"), flush=True)
                 else:
                     print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
             if a.keep:

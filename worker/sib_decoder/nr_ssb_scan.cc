@@ -9,6 +9,9 @@
  * tested offline, and the SDR is opened once for all the carriers (opening a bladeRF in the
  * VM is what makes it drop off the USB bus).
  *
+ * With -1 (phase 2) it goes on to SIB1: CORESET0 / SearchSpace0 from the MIB, PDCCH (SI-RNTI), PDSCH and the
+ * ASN.1 decoding, in nr_sib1.h. The capture should be centred on the SSB so CORESET0 fits in it.
+ *
  * Built on libsrsran_phy (srsran_ssb_*), no RF code here.
  *
  *   nr_ssb_scan -i FILE -r SRATE -f CENTER_HZ (-F SSB_HZ | -a NR_ARFCN) [options]
@@ -24,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "nr_sib1.h"
 #include "srsran/srsran.h"
 
 struct args_t {
@@ -39,6 +43,7 @@ struct args_t {
   long        skip        = 0;      // samples to drop at the start (the SDR is still settling after a retune)
   double      gain        = NAN;    // RX gain used for the capture (dB), for the RSRP in dBm
   double      gain_offset = 62;     // same convention as lte_sib_decoder (srsue's phy.rx_gain_offset)
+  bool        sib1        = false;  // -1: also decode SIB1
   double      min_corr    = 0.2;    // PBCH DMRS correlation threshold (srsRAN default 0.5; the PBCH CRC rejects false alarms)
 };
 
@@ -57,7 +62,8 @@ static void usage(const char* prog)
          "  -k N        skip the first N samples (settling after a retune)\n"
          "  -g DB       RX gain of the capture: adds an RSRP in dBm (rsrp_dbm), with -O\n"
          "  -O DB       gain offset for rsrp_dbm (default 62, as lte_sib_decoder)\n"
-         "  -t X        PBCH DMRS correlation threshold (default 0.2, srsRAN's is 0.5)\n",
+         "  -t X        PBCH DMRS correlation threshold (default 0.2, srsRAN's is 0.5)\n"
+         "  -1          also decode SIB1 (phase 2): needs a capture centred on the SSB\n",
          prog);
 }
 
@@ -76,7 +82,7 @@ static double nr_arfcn_to_hz(long n)
 static bool parse_args(args_t& a, int argc, char** argv)
 {
   int opt;
-  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:h")) != -1) {
+  while ((opt = getopt(argc, argv, "i:x:r:f:F:a:s:d:n:k:g:O:t:1h")) != -1) {
     switch (opt) {
       case 'i': a.file = optarg; break;
       case 'x': a.fmt = optarg; break;
@@ -91,6 +97,7 @@ static bool parse_args(args_t& a, int argc, char** argv)
       case 'g': a.gain = atof(optarg); break;
       case 'O': a.gain_offset = atof(optarg); break;
       case 't': a.min_corr = atof(optarg); break;
+      case '1': a.sib1 = true; break;
       default: return false;
     }
   }
@@ -270,13 +277,54 @@ int main(int argc, char** argv)
   }
   printf(",\"mib\":{\"systemFrameNumber\":%u,\"ssbSubcarrierOffset\":%u,\"dmrsTypeAPosition\":\"pos%d\","
          "\"controlResourceSetZero\":%u,\"searchSpaceZero\":%u,\"subCarrierSpacingCommon\":\"%s\","
-         "\"cellBarred\":%s,\"intraFreqReselection\":%s}}\n",
+         "\"cellBarred\":%s,\"intraFreqReselection\":%s}",
          mib.sfn, mib.ssb_offset, mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3 ? 3 : 2, mib.coreset0_idx,
          mib.ss0_idx,
          (mib.scs_common == srsran_subcarrier_spacing_15kHz || mib.scs_common == srsran_subcarrier_spacing_60kHz)
              ? "scs15or60"
              : "scs30or120",
          mib.cell_barred ? "true" : "false", mib.intra_freq_reselection ? "true" : "false");
+  if (a.sib1) {
+    // SIB1 (phase 2). Geometry: the SSB gives the frame timing (t_offset = start of the CP of its first symbol),
+    // the MIB gives CORESET0 / SearchSpace0 / k_SSB; see nr_sib1.h
+    nr_sib1::In in;
+    in.x           = samples.data();
+    in.n           = samples.size();
+    in.fs          = a.srate;
+    in.centre_hz   = a.center;
+    in.scs_ssb_khz = a.scs_khz;
+    in.scs_c_khz   = mib.scs_common == srsran_subcarrier_spacing_15kHz ? 15 : 30;
+    in.ssb_sc0_hz  = a.ssb_freq - 120.0 * a.scs_khz * 1e3;
+    in.pci         = res.N_id;
+    in.ssb_idx     = mib.ssb_idx;
+    in.k_ssb       = mib.ssb_offset;
+    in.cs0_idx     = mib.coreset0_idx;
+    in.ss0_idx     = mib.ss0_idx;
+    in.typeA_pos3  = mib.dmrs_typeA_pos == srsran_dmrs_sch_typeA_pos_3;
+    in.sfn         = mib.sfn;
+    in.cfo_hz      = m.cfo_hz;
+    in.frame_start = nr_sib1::frame_start_from_ssb(res.t_offset, ssb.l_first[mib.ssb_idx], mib.hrf, a.scs_khz, a.srate);
+    nr_sib1::Out o;
+    {
+      nr_sib1::Decoder dec(in);
+      dec.run(o);
+    }
+    if (o.ok) {
+      // srsRAN's JSON writer leaves "{{" where a CHOICE (setup) has no name: make it valid JSON
+      std::string j = o.json;
+      for (size_t p = 0; (p = j.find("{{", p)) != std::string::npos;) {
+        j.replace(p, 2, "{\"setup\":{");
+        p += 11;
+      }
+      printf(",\"sib1\":{\"ok\":true,\"mcc\":\"%s\",\"mnc\":\"%s\",\"tac\":%lld,\"nci\":%lld,\"gnb\":%lld,"
+             "\"sfn\":%u,\"slot\":%u,\"geometry\":\"%s\",\"message\":%s}",
+             o.mcc.c_str(), o.mnc.c_str(), (long long)o.tac, (long long)o.nci, (long long)(o.nci >> 12), o.sfn, o.slot,
+             o.geometry.c_str(), j.c_str());
+    } else {
+      printf(",\"sib1\":{\"ok\":false,\"why\":\"%s\",\"tries\":%u}", o.why.c_str(), o.tries);
+    }
+  }
+  printf("}\n");
   srsran_ssb_free(&ssb);
   return 0;
 }
