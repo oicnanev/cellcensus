@@ -39,7 +39,7 @@ struct args_t {
   long        skip        = 0;      // samples to drop at the start (the SDR is still settling after a retune)
   double      gain        = NAN;    // RX gain used for the capture (dB), for the RSRP in dBm
   double      gain_offset = 62;     // same convention as lte_sib_decoder (srsue's phy.rx_gain_offset)
-  double      min_corr    = 0;      // PBCH DMRS correlation threshold (0: srsRAN default)
+  double      min_corr    = 0.2;    // PBCH DMRS correlation threshold (srsRAN default 0.5; the PBCH CRC rejects false alarms)
 };
 
 static void usage(const char* prog)
@@ -57,7 +57,7 @@ static void usage(const char* prog)
          "  -k N        skip the first N samples (settling after a retune)\n"
          "  -g DB       RX gain of the capture: adds an RSRP in dBm (rsrp_dbm), with -O\n"
          "  -O DB       gain offset for rsrp_dbm (default 62, as lte_sib_decoder)\n"
-         "  -t X        PBCH DMRS correlation threshold (default: srsRAN's)\n",
+         "  -t X        PBCH DMRS correlation threshold (default 0.2, srsRAN's is 0.5)\n",
          prog);
 }
 
@@ -219,6 +219,24 @@ int main(int argc, char** argv)
 
   srsran_ssb_search_res_t res = {};
   int                     ret = srsran_ssb_search(&ssb, samples.data(), (uint32_t)samples.size(), &res);
+  // The search keeps only the strongest PSS peak of the whole capture. A weak cell (SNR 0-3 dB, seen on
+  // air) can lose to a noise or traffic peak, so when nothing decodes try every 20 ms window (the SSB
+  // period) on its own, stepping 10 ms.
+  if (ret >= SRSRAN_SUCCESS && !res.pbch_msg.crc) {
+    const size_t win  = (size_t)(0.020 * a.srate);
+    const size_t step = (size_t)(0.010 * a.srate);
+    for (size_t off = 0; off + (size_t)(0.010 * a.srate) <= samples.size() && !res.pbch_msg.crc; off += step) {
+      const size_t n = std::min(win, samples.size() - off);
+      if (off == 0 && n == samples.size()) {
+        break; // the capture is a single window: already tried
+      }
+      srsran_ssb_search_res_t r2 = {};
+      if (srsran_ssb_search(&ssb, samples.data() + off, (uint32_t)n, &r2) >= SRSRAN_SUCCESS && r2.pbch_msg.crc) {
+        res = r2;
+        res.t_offset += (uint32_t)off;
+      }
+    }
+  }
   char                    head[160];
   int                     hn = snprintf(head, sizeof(head), "\"rat\":\"NR\",\"ssb_mhz\":%.3f", a.ssb_freq / 1e6);
   if (a.nr_arfcn >= 0) {

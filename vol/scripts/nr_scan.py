@@ -323,7 +323,7 @@ def main():
                     print("[nr] NR-ARFCN %d (%.2f MHz): no cell" % (arfcn, nr_arfcn_to_hz(arfcn) / 1e6), flush=True)
             if a.keep:
                 os.makedirs(a.keep, exist_ok=True)
-                shutil.copy(files[i], os.path.join(a.keep, "nr.%s.%d.%.2fMHz.30.72MSPS.sc16" % (
+                shutil.copy(files[i], os.path.join(a.keep, "nr.%s.%d.%.3fMHz.30.72MSPS.sc16" % (
                     time.strftime("%H%M%S"), i, centre / 1e6)))
             os.unlink(files[i])
     finally:

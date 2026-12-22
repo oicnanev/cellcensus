@@ -1663,6 +1663,16 @@ Changes in this fork, newest last, with the reason for each.
       about -10 / +5 dB depending on the band: the gain offset needs a per-band
       calibration. n78 gain 40, 50 and 60 made no difference to the cells found.
 
+    - **Weak cells (2026-12-22, from the on-air test):** an independent probe
+      (PSS/SSS correlation in numpy) showed a clear SSB at SNR ~0-3 dB for the
+      three carriers the scan missed, but `nr_ssb_scan` decoded 1 capture of 9.
+      Cause: srsRAN only decodes the PBCH when the DMRS correlation passes 0.5.
+      `nr_ssb_scan` now uses 0.2 (`-t` changes it; the PBCH CRC rejects false
+      alarms: no cell in pure noise) and, when the whole capture gives nothing,
+      retries each 20 ms window (the SSB period) alone. Synthetic captures:
+      found down to SNR ~-2 dB instead of ~0 dB. To be confirmed on air.
+      `--keep` file names now carry the centre to the kHz.
+
     **Phase 1 test checklist (VM, bladeRF connected, outside any other scan):**
     1. `docker compose build` (builds `nr_ssb_scan`); `docker compose run --rm worker`.
     2. `python3 scripts/nr_scan.py --dry-run` prints the capture plan (7 captures).
