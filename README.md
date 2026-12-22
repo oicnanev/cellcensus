@@ -1860,6 +1860,20 @@ Changes in this fork, newest last, with the reason for each.
     that do not pass the SI-RNTI CRC (the configured candidate is one AL8): `-v` now
     also tries the P-RNTI on those occasions and prints a paging DCI if it finds one.
 
+    **Phase 3 works on air (2026-12-22):** with the DMRS reference fix, 648480,
+    431070 and 641376 each receive every SIB they announce (sib2/3/5, sib2-5,
+    sib2-5), one cell at a time (7-8 s each) and in the whole-list run (66 s, 6
+    cells with MIB, 4 with SIB1, 3 with SIB2-5); the readings DB columns
+    `sib2`..`sib5` match. 154570 (n28) still gets no SI: two AL4 PDCCHs with DMRS
+    correlation up to 0.9 in the first frame of each SI window fail the SI-RNTI CRC
+    (and the P-RNTI one). New `worker/pdcch_crc_residual.patch` (sixth patch):
+    `srsran_pdcch_nr_res_t.crc_residual` = recomputed CRC xor received CRC; if its
+    upper 8 bits are 0 the polar decoding was right and the low 16 bits are the
+    RNTI used xor the real RNTI, so `-v` now prints "the RNTI of this PDCCH is
+    probably 0x...." for every candidate that decodes but has another RNTI.
+    The SIB1 line of `nr_scan.py` shows the SIB1 geometry again (it used to show
+    the last SI message's).
+
     **Phase 2 test checklist (VM, bladeRF connected):**
     1. `git pull`, `docker compose build` (applies the new patch: the srsRAN part
        is rebuilt, ~15-20 min on arm64).

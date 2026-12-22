@@ -512,9 +512,14 @@ inline bool Decoder::try_pdcch_pdsch(Out& out, const Cs0& cs, const srsran_carri
       for (uint32_t i = 0; i < ue_.pdcch_info_count; i++) {
         const auto& pi = ue_.pdcch_info[i];
         if (pi.measure.norm_corr > 0.3f) {
-          fprintf(stderr, "  cand slot %u sym %u AL%u cce %u: corr %.2f epre %.1f evm %.2f crc %d bits %u\n", slot_n, first_sym,
-                  1u << pi.dci_ctx.location.L, pi.dci_ctx.location.ncce, pi.measure.norm_corr, pi.measure.epre_dBfs,
-                  pi.result.evm, (int)pi.result.crc, pi.nof_bits);
+          // residual (if the upper 8 bits are 0, the polar decoding was right): RNTI = 0xFFFF xor the low 16 bits
+          const uint32_t rs = pi.result.crc_residual;
+          fprintf(stderr, "  cand slot %u sym %u AL%u cce %u: corr %.2f epre %.1f evm %.2f crc %d bits %u residual %06x%s\n", slot_n,
+                  first_sym, 1u << pi.dci_ctx.location.L, pi.dci_ctx.location.ncce, pi.measure.norm_corr, pi.measure.epre_dBfs,
+                  pi.result.evm, (int)pi.result.crc, pi.nof_bits, rs, "");
+          if (!pi.result.crc && (rs >> 16) == 0) {
+            fprintf(stderr, "    -> upper CRC bits agree: the RNTI of this PDCCH is probably 0x%04x\n", (0xFFFFu ^ rs) & 0xFFFFu);
+          }
         }
       }
     }
@@ -627,6 +632,8 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
                             uint32_t parity)
 {
   si_stage_ = true;
+  const std::string geometry_sib1 = out.geometry;
+  const uint32_t sfn_sib1 = out.sfn, slot_sib1 = out.slot, sym_sib1 = out.first_sym;
   want_sii_ = in_.si_test ? 0 : 1;
   only_ul_  = good_ul_;
   const double   slot_len    = in_.fs / 1000.0 / (1 << mu_);
@@ -695,6 +702,10 @@ inline void Decoder::run_si(Out& out, const Cs0& cs, double f0, double unit, dou
       }
     }
   }
+  out.geometry = geometry_sib1; // the SIB1 geometry, not the last SI message's
+  out.sfn = sfn_sib1;
+  out.slot = slot_sib1;
+  out.first_sym = sym_sib1;
 }
 
 inline bool Decoder::run(Out& out)

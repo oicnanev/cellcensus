@@ -1,0 +1,28 @@
+diff --git a/lib/include/srsran/phy/phch/pdcch_nr.h b/lib/include/srsran/phy/phch/pdcch_nr.h
+index ebf6fc8..b6edb0c 100644
+--- a/lib/include/srsran/phy/phch/pdcch_nr.h
++++ b/lib/include/srsran/phy/phch/pdcch_nr.h
+@@ -80,8 +80,9 @@ typedef struct SRSRAN_API {
+  * @brief NR PDCCH decoder result
+  */
+ typedef struct SRSRAN_API {
+-  float evm;
+-  bool  crc;
++  float    evm;
++  bool     crc;
++  uint32_t crc_residual; ///< recomputed CRC xor received CRC after removing the RNTI: low 16 bits = RNTI used xor real RNTI
+ } srsran_pdcch_nr_res_t;
+ 
+ /**
+diff --git a/lib/src/phy/phch/pdcch_nr.c b/lib/src/phy/phch/pdcch_nr.c
+index 846c0f4..f8425c8 100644
+--- a/lib/src/phy/phch/pdcch_nr.c
++++ b/lib/src/phy/phch/pdcch_nr.c
+@@ -692,6 +692,7 @@ int srsran_pdcch_nr_decode(srsran_pdcch_nr_t*      q,
+   uint32_t checksum1 = srsran_crc_checksum(&q->crc24c, q->c, q->K);
+   uint32_t checksum2 = srsran_bit_pack(&ptr, 24);
+   res->crc           = checksum1 == checksum2;
++  res->crc_residual  = checksum1 ^ checksum2;
+ 
+   if (SRSRAN_DEBUG_ENABLED && get_srsran_verbose_level() >= SRSRAN_VERBOSE_INFO && !is_handler_registered()) {
+     PDCCH_INFO_RX("CRC={%06x, %06x}; msg=", checksum1, checksum2);

@@ -355,7 +355,8 @@ cannot be tested end-to-end without it.
     **Phase 3 (SIB2-5) written 2026-12-22** (README 64): `nr_ssb_scan -2` / `nr_scan.py --si`
     (`--si-secs` 1.3): second pass over the capture with the SIB1 geometry, every SS0
     occasion, DCIs with sii=1 -> `systemInformation` -> sib2..sib9 columns. Only
-    searchSpaceOtherSystemInformation=0 supported. Validated offline only (-2 -T on the
-    SIB1 vector, synthetic sib2+sib3 ASN.1); on-air test in the VM pending (README checklist).
+    **works on air** (2026-12-22: 3 of 4 cells with SIB1 get every announced SIB2-5; n28 154570
+    does not: its SI PDCCHs have another RNTI, being investigated). Needs patches
+    si_time_ra_0a (TDRA row 2) and the DMRS reference fix (CRB0 for type 0A SI, in nr_sib1.h).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

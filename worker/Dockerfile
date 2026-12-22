@@ -42,7 +42,7 @@ RUN git clone https://github.com/srsran/srsRAN_4G
 
 #COPY ./srsRAN_4G /srsRAN_4G
 
-COPY sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch pdcch_start_symbol.patch si_time_ra_0a.patch /srsRAN_4G/
+COPY sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch pdcch_start_symbol.patch si_time_ra_0a.patch pdcch_crc_residual.patch /srsRAN_4G/
 
 WORKDIR /srsRAN_4G/
 
@@ -52,9 +52,10 @@ WORKDIR /srsRAN_4G/
 # cell_search_ppm.patch: adds -p <ppm> frequency correction to cell_search
 # bladerf_rx.patch: bladeRF plugin reads RX continuously, without metadata
 # pdcch_start_symbol.patch: first OFDM symbol of a CORESET (needed for 5G SIB1 search spaces that start after symbol 0)
+# pdcch_crc_residual.patch: CRC residual of a PDCCH candidate (diagnostic: recovers the RNTI of a DCI)
 # si_time_ra_0a.patch: PDSCH time allocation of SI-RNTI in searchSpaceOtherSystemInformation (srsRAN: 'Row not implemented')
 RUN git checkout ec29b0c1ff79cebcbe66caa6d6b90778261c42b8 && \
-    git apply sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch pdcch_start_symbol.patch si_time_ra_0a.patch && \
+    git apply sib_logger.patch rx_only.patch cell_search_ppm.patch bladerf_rx.patch pdcch_start_symbol.patch si_time_ra_0a.patch pdcch_crc_residual.patch && \
     mkdir build && cd build && \
     cmake -DUSE_LTE_RATES=ON ../ && make -j`nproc` cell_search srsue srsran_rf_blade rrc_nr_asn1 && make install && \
     ldconfig
