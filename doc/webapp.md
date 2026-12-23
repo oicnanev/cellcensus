@@ -47,7 +47,7 @@ Open <http://localhost:8080>. It shows:
 Optional URL parameters: `?view=lat,lon,zoom` opens the map at that view and
 keeps it (e.g. `http://localhost:8080/?view=38.708,-9.137,17`), and
 `?theme=light|dark` overrides the theme for that page load without saving it.
-- **Map**: your current position (with its accuracy) and one marker per place
+- **Map**: your current position (with its accuracy; the map follows it, the **◎** button at the top left of the map turns following off/on, and dragging or scrolling the map turns it off; with `?view=` it starts off) and one marker per place
   where readings were made, coloured by the best RSRP there; click it for the
   list of cells.
 - **Readings table**: time, band, downlink frequency, bandwidth, EARFCN, PCI,

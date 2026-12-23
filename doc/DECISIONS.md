@@ -1543,3 +1543,10 @@ Back to the [README](../README.md).
     `doc/database.md`, the technology notes in `doc/webapp.md`, and an index by topic plus a "superseded" table at
     the top of this file. Decision numbers and texts are untouched (code and CLAUDE.md cite them; "README N" in
     comments means decision N here). CLAUDE.md's convention now points at this file.
+
+84. **Web app map: follows the position, popups scroll** (2026-12-23). Found on the drive: the map centred
+    on the first position only and then stayed put, so while driving the marker left the screen. Now it pans to
+    each new position (zoom kept) while the **◎** button on the map is on (default; off when `?view=` is given);
+    dragging or scrolling the map turns it off, the button turns it on again and re-centres. Reading popups grew
+    wider than their balloon (CGI, PLMN badges): table cells no longer wrap, the balloon may be up to 560 px
+    wide and the table scrolls inside it (40 % of the window height). Page only; restart the service after pulling.

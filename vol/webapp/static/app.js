@@ -98,6 +98,31 @@ const readingsLayer = L.layerGroup().addTo(map);
 let hereMarker = null;
 let hereCircle = null;
 let centred = hasView;
+// follow the current position (on by default, off while a ?view= is given); a drag or zoom by hand
+// turns it off, the "Follow" button on the map turns it on again and re-centres
+let follow = !hasView;
+const FollowControl = L.Control.extend({
+  options: { position: "topleft" },
+  onAdd() {
+    const b = L.DomUtil.create("a", "leaflet-bar follow-btn");
+    b.href = "#"; b.title = "Keep the map centred on the current position";
+    b.textContent = "◎";
+    L.DomEvent.disableClickPropagation(b);
+    L.DomEvent.on(b, "click", (e) => { L.DomEvent.preventDefault(e); setFollow(!follow, true); });
+    this._b = b;
+    return b;
+  },
+});
+const followControl = new FollowControl().addTo(map);
+let lastHere = null;
+function setFollow(on, recentre) {
+  follow = on;
+  followControl._b.classList.toggle("active", on);
+  if (on && recentre && lastHere) map.setView(lastHere, Math.max(map.getZoom(), 15));
+}
+followControl._b.classList.toggle("active", follow);
+map.on("dragstart", () => setFollow(false));
+map.getContainer().addEventListener("wheel", () => setFollow(false), { passive: true });
 
 function rsrpColor(rsrp) {
   if (rsrp == null) return "#9ca3af";
@@ -179,7 +204,7 @@ function drawReadings() {
       `<td>${r.rsrp != null ? esc(r.rsrp) + " dBm" : ""}</td></tr>`).join("");
     m.bindPopup(`<b>${list.length} reading(s)</b><br>${esc(list[0].location_source ?? "")}` +
       (list[0].accuracy_m ? ` ±${Math.round(list[0].accuracy_m)} m` : "") +
-      `<table>${rows}</table>`);
+      `<div class="popup-scroll"><table>${rows}</table></div>`, { maxWidth: 560, minWidth: 220 });
     readingsLayer.addLayer(m);
   }
 }
@@ -197,9 +222,12 @@ function drawHere(loc) {
     hereMarker.setLatLng(ll);
     hereCircle.setLatLng(ll).setRadius(loc.accuracy || 0);
   }
+  lastHere = ll;
   if (!centred) {
     map.setView(ll, 15);
     centred = true;
+  } else if (follow) {
+    map.panTo(ll, { animate: true, duration: 0.5 });
   }
 }
 

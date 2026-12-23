@@ -169,7 +169,11 @@ dialog summary { cursor: pointer; font-weight: 600; }
 dialog pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow: auto; font-size: 11px; }
 
 .leaflet-popup-content { font-size: 12px; }
-.leaflet-popup-content table td { padding: 1px 6px 1px 0; border: 0; }
+.leaflet-popup-content table td { padding: 1px 6px 1px 0; border: 0; white-space: nowrap; }
+.popup-scroll { max-height: 40vh; overflow: auto; }
+.follow-btn { width: 30px; height: 30px; line-height: 30px; text-align: center; font-size: 18px; text-decoration: none;
+  background: #fff; color: #444; cursor: pointer; display: block; }
+.follow-btn.active { background: #2563eb; color: #fff; }
 
 @media (max-width: 900px) {
   body { height: auto; }
