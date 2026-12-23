@@ -12,13 +12,13 @@ Back to the [README](../README.md).
 | Topic | Decisions |
 |---|---|
 | Receive-only srsue, HackRF, clock (ppm), sweep, PSS/SSS | 1-12, 14, 22, 23, 26, 28 |
-| Readings database, location, web app | 13, 15-21, 24, 25, 27, 29-33, 37, 41, 65, 66 |
+| Readings database, location, web app | 13, 15-21, 24, 25, 27, 29-33, 37, 41, 65, 66, 84-89 |
 | bladeRF 2.0 (srsue, VM, USB, persistent decoder) | 34-36, 38-40, 43-47, 57-59, 61 |
 | `lte_sib_decoder`, wide captures, co-channel, two antennas | 48-50, 54-56, 62, 70-73 |
 | 2G (GSM) | 51-53 |
 | 5G NR (SSB, SIB1, SIB2-5, neighbours, further cells) | 63, 64, 66-69, 74, 75, 79, 80 |
 | Securcube comparison, RSRP calibration, multi-cell | 76-78, 81, 82 |
-| Project (rename, hygiene) | 11, 12, 31, 60 |
+| Project (rename, hygiene, docs layout) | 11, 12, 31, 60, 83 |
 
 ## Superseded or corrected
 
