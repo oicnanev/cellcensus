@@ -53,6 +53,11 @@ keeps it (e.g. `http://localhost:8080/?view=38.708,-9.137,17`), and
 - **Map**: your current position (with its accuracy; the map follows it, the **◎** button at the top left of the map turns following off/on, and dragging or scrolling the map turns it off; with `?view=` it starts off) and one marker per place
   where readings were made, coloured by the best RSRP there; click it for the
   list of cells.
+- **Search and period** above the table: the box filters by any part of the technology, band, EARFCN, PCI, CGI, PLMN, TAC,
+  eNB/gNB or cell ID (several words must all match, e.g. `5g n78 268-03`); 1h / 1d / 1w / All keep only readings made in that
+  period. **Missing SIBs**: when a cell's SIB1 schedules SIBs that were not decoded the SIBs column says `missing 3 5` in amber
+  (`✓` when all were), and the reading's detail shows the same; MIB and SIBs are tabs with a **Copy** button. Readings without
+  a position say *no position*.
 - **Readings table**: time, band, downlink frequency, bandwidth, EARFCN, PCI,
   CGI, PLMNs, TAC, eNB ID, cell ID, RSRP, decoded SIBs (or *detected only*) and
   location, updated live. GSM cells share the columns: ARFCN, BSIC, LAC and

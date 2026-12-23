@@ -179,6 +179,10 @@ function plmnHtml(plmns) {
 const decodedText = (r) => isGsm(r)
   ? (r.gsm_si.length ? "SI " + r.gsm_si.map((k) => k.slice(2)).join(" ") : "BSIC only")
   : r.detection === "pss" ? "detected only" : (r.has_mib ? "MIB " : "") + r.sibs.join(" ");
+// SIBs that the cell's SIB1 schedules but that were not decoded: "missing" is [] when complete, null without a SIB1
+const missingHtml = (r) => (r.missing_sibs && r.missing_sibs.length
+  ? ` <span class="miss" title="announced in SIB1, not decoded">missing ${esc(r.missing_sibs.join(" "))}</span>`
+  : r.missing_sibs ? ' <span class="complete" title="every SIB announced in SIB1 was decoded">✓</span>' : "");
 
 function drawReadings() {
   readingsLayer.clearLayers();
@@ -384,12 +388,25 @@ document.querySelector("#readings thead").onclick = (e) => {
   renderTable();
 };
 
+// period buttons above the table: seconds back from now (0 = everything)
+const PERIODS = { "1h": 3600, "1d": 86400, "1w": 604800, all: 0 };
+let period = "all";
 function filteredReadings() {
   const sid = $("#scan-filter").value;
   const tech = $("#tech-filter").value;
   let all = [...readings.values()];
   if (sid) all = all.filter((r) => String(r.scan_id) === sid);
   if (tech) all = all.filter((r) => techOf(r) === tech);
+  const secs = PERIODS[period];
+  if (secs) { const since = Date.now() - secs * 1000; all = all.filter((r) => Date.parse(r.time) >= since); }
+  const terms = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length) {
+    all = all.filter((r) => {
+      const hay = [techOf(r), r.rat, bandLabel(r.band), r.earfcn, r.pci, r.cgi, r.plmns, r.mcc, r.mnc, r.tac, r.eci, r.enb_id,
+        r.cell_id, r.dl_freq_mhz].join(" ").toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
   return all;
 }
 
@@ -406,7 +423,7 @@ function renderTable(freshId) {
       `<td>${cgiHtml(r)}</td><td>${plmnHtml(r.plmns)}</td><td>${esc(r.tac ?? "")}</td>` +
       `<td>${esc(r.enb_id ?? "")}</td><td>${esc(r.cell_id ?? "")}</td>` +
       `<td class="rsrp" style="color:${rsrpColor(r.rsrp)}">${r.rsrp != null ? esc(r.rsrp) : ""}</td>` +
-      `<td>${esc(sibs)}</td><td>${loc}</td></tr>`;
+      `<td>${esc(sibs)}${missingHtml(r)}</td><td>${loc || '<span class="miss">no position</span>'}</td></tr>`;
   });
   $("#readings tbody").innerHTML = rows.join("");
   $("#count").textContent = `${rows.length} reading(s)`;
@@ -419,6 +436,14 @@ $("#readings tbody").onclick = (e) => {
 };
 $("#scan-filter").onchange = () => renderTable();
 $("#tech-filter").onchange = () => renderTable();
+$("#search").oninput = () => renderTable();
+$("#period").onclick = (e) => {
+  const b = e.target.closest("button[data-p]");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("#period").children) x.classList.toggle("active", x === b);
+  renderTable();
+};
 
 // export: the scan chosen in the filter, or every scan
 $("#export-csv").onclick = () => {
@@ -477,13 +502,42 @@ async function showDetail(id) {
     ["Accuracy", r.accuracy_m != null ? Math.round(r.accuracy_m) + " m" : ""],
     ["Location source", r.location_source], ["Location time", r.location_time],
   ];
-  const blocks = ["mib", ...Array.from({ length: 13 }, (_, i) => "sib" + (i + 1))]
-    .filter((k) => r[k] != null)
-    .map((k) => `<details${k === "sib1" ? " open" : ""}><summary>${k.toUpperCase()}</summary>` +
-      `<pre>${esc(JSON.stringify(r[k], null, 2))}</pre></details>`);
+  const keys = ["mib", ...Array.from({ length: 13 }, (_, i) => "sib" + (i + 1))].filter((k) => r[k] != null);
+  const miss = r.missing_sibs && r.missing_sibs.length
+    ? `<span class="miss-badge">Missing: ${esc(r.missing_sibs.map((n) => "SIB" + n).join(", "))}</span>`
+    : r.missing_sibs ? '<span class="complete-badge">Complete: every SIB announced in SIB1 was decoded</span>' : "";
   $("#detail-body").innerHTML = "<dl>" + fields.map(([k, v]) =>
-    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + blocks.join("");
+    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + tabsHtml(keys, (k) => r[k], miss);
+  wireTabs($("#detail-body"));
   $("#detail").showModal();
+}
+
+// MIB / SIB1 / ... as tabs with a Copy button (one JSON shown at a time)
+function tabsHtml(keys, get, extra) {
+  if (!keys.length) return extra ? `<div class="tabbar">${extra}</div>` : "";
+  const first = keys.includes("sib1") ? "sib1" : keys[0];
+  return `<div class="tabbar">` + keys.map((k) =>
+    `<button type="button" class="tab${k === first ? " active" : ""}" data-k="${esc(k)}">${esc(k.toUpperCase())}</button>`).join("") +
+    `<span class="tab-extra">${extra || ""}<button type="button" class="tab-copy" title="copy this JSON">Copy</button></span></div>` +
+    keys.map((k) => `<pre class="tab-pane" data-k="${esc(k)}"${k === first ? "" : " hidden"}>${esc(JSON.stringify(get(k), null, 2))}</pre>`).join("");
+}
+function wireTabs(root) {
+  const bar = root.querySelector(".tabbar");
+  if (!bar) return;
+  bar.onclick = (e) => {
+    const t = e.target.closest(".tab");
+    if (t) {
+      for (const b of bar.querySelectorAll(".tab")) b.classList.toggle("active", b === t);
+      for (const p of root.querySelectorAll(".tab-pane")) p.hidden = p.dataset.k !== t.dataset.k;
+    }
+    if (e.target.closest(".tab-copy")) {
+      const pane = root.querySelector(".tab-pane:not([hidden])");
+      const btn = e.target.closest(".tab-copy");
+      if (pane && navigator.clipboard) navigator.clipboard.writeText(pane.textContent).then(() => {
+        btn.textContent = "Copied"; setTimeout(() => (btn.textContent = "Copy"), 1200);
+      }).catch(() => {});
+    }
+  };
 }
 
 function showGsmDetail(r) {
@@ -506,11 +560,11 @@ function showGsmDetail(r) {
     ["Accuracy", r.accuracy_m != null ? Math.round(r.accuracy_m) + " m" : ""],
     ["Location source", r.location_source], ["Location time", r.location_time],
   ];
-  const blocks = Object.keys(si).sort().map((k) =>
-    `<details${k === "si3" ? " open" : ""}><summary>${esc(k.toUpperCase())}</summary>` +
-    `<pre>${esc(JSON.stringify(si[k], null, 2))}</pre></details>`);
+  const sikeys = Object.keys(si).sort();
+  const tabs = tabsHtml(sikeys.includes("si3") ? ["si3", ...sikeys.filter((k) => k !== "si3")] : sikeys, (k) => si[k], "");
   $("#detail-body").innerHTML = "<dl>" + fields.map(([k, v]) =>
-    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + blocks.join("");
+    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + tabs;
+  wireTabs($("#detail-body"));
   $("#detail").showModal();
 }
 

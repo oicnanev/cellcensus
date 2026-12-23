@@ -1555,3 +1555,13 @@ Back to the [README](../README.md).
     drive could run for a while on the browser's Wi-Fi position or a stale fix without anyone noticing. A badge next to the
     run state shows it: green (gpsd fix, with accuracy), amber (browser or manual position, not a GPS), red (no position, or
     gpsd silent for more than 10 s). Page only: the server and the readings are unchanged. Restart the service after pulling.
+
+86. **Web app: missing SIBs, tabs, search, period** (2026-12-23). Ideas taken from looking at the Securcube console's screens
+    (layout only; its map needs a Mapbox account, ours stays Leaflet + OpenStreetMap). The server adds `missing_sibs` to every
+    reading (`announced_sibs()` in `server.py`: every `sibTypeN` in the SIB1 JSON, plus SIB2 for LTE, whose SIB2 is implicit in
+    the first SI message; announced minus decoded; `null` without SIB1, GSM or detection-only readings), also in the reading
+    detail with `announced_sibs`. The page shows it as "missing N..." in the SIBs column and a badge in the detail, turns the
+    MIB/SIB JSON blocks into tabs with a Copy button, adds the Search box and the 1h/1d/1w/All period buttons, and marks
+    readings without a position. Nothing is stored differently: restart the service after pulling, no rebuild. Checked in headless
+    Chromium on the fictitious demo database (rows, search, tabs); the missing-SIB badge itself only with a unit check of the
+    helper, since the demo SIB1 has no scheduling list.

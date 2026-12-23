@@ -155,6 +155,12 @@
         <label>Technology
           <select id="tech-filter"><option value="">all</option><option value="5G">5G (NR)</option><option value="4G">4G (LTE)</option><option value="2G">2G (GSM)</option></select>
         </label>
+        <label>Search
+          <input id="search" type="search" placeholder="CGI, PCI, PLMN, TAC, EARFCN, 5G..." autocomplete="off" spellcheck="false">
+        </label>
+        <span id="period" class="period" title="only readings made in this period">
+          <button type="button" data-p="1h">1h</button><button type="button" data-p="1d">1d</button><button type="button" data-p="1w">1w</button><button type="button" data-p="all" class="active">All</button>
+        </span>
         <span id="count" class="muted"></span>
         <span class="table-actions">
           <button id="export-csv" type="button" title="the scan chosen in Scan, or all of them: every column, MIB/SIBs as JSON">Export CSV</button>

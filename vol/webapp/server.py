@@ -207,14 +207,30 @@ def gps_staleness_thread():
 
 SUMMARY_COLS = ("id, scan_id, time, updated, earfcn, band, dl_freq_mhz, pci, mcc, mnc, plmns, "
                 "tac, eci, enb_id, cell_id, cgi, rsrp, bandwidth_mhz, detection, rat, gsm, lat, lon, accuracy_m, location_source, "
-                "location_time, mib IS NOT NULL AS has_mib, "
+                "location_time, mib IS NOT NULL AS has_mib, sib1 AS sib1_raw, "
                 + ", ".join("%s IS NOT NULL AS has_%s" % (s, s) for s in readings_db.SIBS))
+
+
+def announced_sibs(rat, sib1):
+    """SIB numbers that the cell's SIB1 schedules (and so should be broadcast), or None without a SIB1.
+
+    LTE lists SIB3.. as "sibType3" in schedulingInfoList (SIB2 is always in the first SI message and
+    not listed); NR lists SIB2.. the same way. Every such string in the SIB1 JSON is taken."""
+    if sib1 is None:
+        return None
+    found = set(int(m) for m in re.findall(r'"sibType(\d+)"', sib1 if isinstance(sib1, str) else json.dumps(sib1)))
+    if rat != "NR":
+        found.add(2)
+    return sorted(found)
 
 
 def summarize(row):
     d = dict(row)
     d["rat"] = d["rat"] or "LTE"  # NULL means LTE in the database
     d["sibs"] = [int(s[3:]) for s in readings_db.SIBS if d.pop("has_" + s)]
+    raw = d.pop("sib1_raw", None)
+    ann = announced_sibs(d["rat"], raw) if d["rat"] != "GSM" and d.get("detection") != "pss" else None
+    d["missing_sibs"] = [n for n in ann if n not in d["sibs"]] if ann is not None else None
     # GSM: names of the system information messages decoded, not the whole JSON
     gsm = d.pop("gsm")
     try:
@@ -252,6 +268,9 @@ def get_reading(rid):
                 d[k] = json.loads(d[k])
             except ValueError:
                 pass
+    ann = announced_sibs(d.get("rat") or "LTE", d.get("sib1")) if d.get("rat") != "GSM" and d.get("sib1") else None
+    d["announced_sibs"] = ann
+    d["missing_sibs"] = [n for n in ann if not d.get("sib%d" % n)] if ann is not None else None
     return d
 
 
