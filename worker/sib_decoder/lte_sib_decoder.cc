@@ -62,6 +62,7 @@ struct args_t {
   float       carrier_s   = 12;  // total per carrier: new acquisitions while no SIB1
   float       si_s        = 6;   // cap on the wait for the next SI message (see si_wait)
   float       gain_offset = 62;  // srsue's phy.rx_gain_offset, so RSRP values compare
+  int         max_cells   = 3;   // -N: cells decoded per carrier (one per N_id_2 the search sees); 1: only the strongest
   std::string log_file    = "";
   bool        server      = false;
   bool        verbose     = false;
@@ -87,6 +88,7 @@ static void usage(const char* prog)
          "  -l FILE     log file (default stdout, one-carrier mode)\n"
          "  -v          print each cell search attempt\n"
          "  -A N        receive antennas: 1 (RX1) or 2 (RX1 + RX2, diversity)\n"
+         "  -N N        cells decoded per carrier (default 3: the strongest and the other PSS groups the search saw; 1 = only the strongest)\n"
          "  -D PREFIX   daemon (implies -s): commands on PREFIX.in, answers on PREFIX.out (FIFOs),\n"
          "              pid in PREFIX.pid; commands also: hello, quit, rec <file> <hz> <s> <gain>\n"
          "  -I S        daemon: close the SDR and exit after S seconds without a command (default 600)\n"
@@ -98,7 +100,7 @@ static void usage(const char* prog)
 static void parse_args(args_t& a, int argc, char** argv)
 {
   int opt;
-  while ((opt = getopt(argc, argv, "e:so:g:d:a:r:t:1:T:l:vA:D:I:wh")) != -1) {
+  while ((opt = getopt(argc, argv, "e:so:g:d:a:r:t:1:T:l:vA:N:D:I:wh")) != -1) {
     switch (opt) {
       case 'e': a.earfcn = atoi(optarg); break;
       case 's': a.server = true; break;
@@ -116,6 +118,7 @@ static void parse_args(args_t& a, int argc, char** argv)
       case 'I': a.idle_s = atof(optarg); break;
       case 'w': a.warmup = true; break;
       case 'A': a.nof_rx = std::min(std::max(atoi(optarg), 1), MAX_RX); break;
+      case 'N': a.max_cells = std::min(std::max(atoi(optarg), 1), 3); break;
       default: usage(argv[0]); fflush(nullptr); _exit(opt == 'h' ? 0 : 1); // not exit(): see wisdom_save
     }
   }
@@ -588,6 +591,16 @@ static bool si_window(const si_state_t& st, uint32_t tti, int* n, uint32_t* i, u
 }
 
 /* ---- one carrier: search, MIB, SIB1, SI messages ---- */
+// a cell the PSS/SSS search saw: what the MIB decoder needs to lock on it
+struct cand_t {
+  uint32_t            id;
+  srsran_cp_t         cp;
+  srsran_frame_type_t frame_type;
+  float               cfo, psr, mode;
+};
+
+// forced: do not search, decode this cell (an extra cell of the carrier); others: receives the cells
+// the search saw after the one it decoded (PSR order), for the extra cells
 static const char* process_carrier(rx_t&         rx,
                                    const args_t& args,
                                    int           earfcn,
@@ -596,7 +609,9 @@ static const char* process_carrier(rx_t&         rx,
                                    FILE*         f,
                                    si_state_t&   st, // kept across acquisitions of one carrier
                                    int&          pci_lock, // PCI of the first acquisition (-1: none yet)
-                                   double        capture_center = 0)
+                                   double        capture_center = 0,
+                                   const cand_t* forced = nullptr,
+                                   std::vector<cand_t>* others = nullptr)
 {
   if (earfcn != g_earfcn) {
     g_earfcn      = earfcn;
@@ -637,7 +652,33 @@ static const char* process_carrier(rx_t&         rx,
     }
     srsran_ue_cellsearch_set_nof_valid_frames(&cs, SRSRAN_DEFAULT_NOF_VALID_PSS_FRAMES);
     bool found = false;
-    while (!found && !go_exit && rx_clock(rx) < t_search && capture_left(rx)) {
+    // lock on one candidate: the MIB must decode (a false PSS/SSS detection fails there)
+    auto try_cell = [&](const cand_t& r) {
+      cell            = {};
+      cell.id         = r.id;
+      cell.cp         = r.cp;
+      cell.frame_type = r.frame_type;
+      srsran_ue_mib_sync_set_cell(&ue_mib, cell);
+      srsran_ue_sync_reset(&ue_mib.ue_sync);
+      ue_mib.ue_sync.cfo_current_value       = r.cfo / 15000;
+      ue_mib.ue_sync.cfo_is_copied           = true;
+      ue_mib.ue_sync.cfo_correct_enable_find = true;
+      srsran_sync_set_cfo_cp_enable(&ue_mib.ue_sync.sfind, false, 0);
+      int n = srsran_ue_mib_sync_decode(&ue_mib, 40, bch, &cell.nof_ports, nullptr);
+      if (args.verbose) {
+        printf("  candidate PCI %d PSR %.2f mode %.2f CFO %.0f Hz: MIB %s (%.1f s)\n", r.id, r.psr, r.mode, r.cfo,
+               n == 1 ? "yes" : "no", rx_clock(rx) - t0);
+      }
+      if (n == 1) {
+        cfo = srsran_ue_sync_get_cfo(&ue_mib.ue_sync);
+        return true;
+      }
+      return false;
+    };
+    if (forced) { // an extra cell seen by the first search: no new search
+      found = !set_srate(rx, SRSRAN_CS_SAMP_FREQ) && try_cell(*forced);
+    }
+    while (!forced && !found && !go_exit && rx_clock(rx) < t_search && capture_left(rx)) {
       srsran_ue_cellsearch_result_t res[3] = {};
       uint32_t                      best   = 0;
       if (set_srate(rx, SRSRAN_CS_SAMP_FREQ) || srsran_ue_cellsearch_scan(&cs, res, &best) < 0) {
@@ -650,24 +691,15 @@ static const char* process_carrier(rx_t&         rx,
         if (r.psr <= 0 || r.mode <= 0) {
           continue;
         }
-        cell            = {};
-        cell.id         = r.cell_id;
-        cell.cp         = r.cp;
-        cell.frame_type = r.frame_type;
-        srsran_ue_mib_sync_set_cell(&ue_mib, cell);
-        srsran_ue_sync_reset(&ue_mib.ue_sync);
-        ue_mib.ue_sync.cfo_current_value       = r.cfo / 15000;
-        ue_mib.ue_sync.cfo_is_copied           = true;
-        ue_mib.ue_sync.cfo_correct_enable_find = true;
-        srsran_sync_set_cfo_cp_enable(&ue_mib.ue_sync.sfind, false, 0);
-        int n = srsran_ue_mib_sync_decode(&ue_mib, 40, bch, &cell.nof_ports, nullptr);
-        if (args.verbose) {
-          printf("  candidate PCI %d PSR %.2f mode %.2f CFO %.0f Hz: MIB %s (%.1f s)\n", r.cell_id, r.psr, r.mode,
-                 r.cfo, n == 1 ? "yes" : "no", rx_clock(rx) - t0);
-        }
-        if (n == 1) {
-          cfo   = srsran_ue_sync_get_cfo(&ue_mib.ue_sync);
+        if (try_cell({r.cell_id, r.cp, r.frame_type, r.cfo, r.psr, r.mode})) {
           found = true;
+          // the other PSS groups the search saw (weaker): the next sectors of the carrier
+          for (int k2 = k + 1; others && k2 < 3; k2++) {
+            const srsran_ue_cellsearch_result_t& o = res[order[k2]];
+            if (o.psr > 0 && o.mode > 0) {
+              others->push_back({o.cell_id, o.cp, o.frame_type, o.cfo, o.psr, o.mode});
+            }
+          }
         }
       }
     }
@@ -999,7 +1031,8 @@ static const char* run_carrier(rx_t&         rx,
   si_state_t  st;
   int         pci    = -1;
   double      t0     = rx_clock(rx);
-  const char* status = process_carrier(rx, args, earfcn, gain, offset, f, st, pci, capture_center);
+  std::vector<cand_t> others; // other cells of the carrier the first search saw
+  const char* status = process_carrier(rx, args, earfcn, gain, offset, f, st, pci, capture_center, nullptr, &others);
   for (int k = 1; k < 4 && (strcmp(status, "mib") == 0 || strcmp(status, "sib1") == 0) && !go_exit &&
                   !rx.from_buf && rx_clock(rx) - t0 < args.carrier_s;
        k++) {
@@ -1012,6 +1045,51 @@ static const char* run_carrier(rx_t&         rx,
   log_line(f, "DEC", std::string("[decoder] done ") + status);
   if (f != stdout) {
     fclose(f);
+  }
+  // the other cells (sectors) of the carrier: each one with its own log file
+  // (<log>.cell2, .cell3), announced as "extra <earfcn> <file>" before the "done" line
+  if (pci >= 0 && args.max_cells > 1 && !go_exit) {
+    int n_cell = 1;
+    for (const cand_t& c : others) {
+      if (n_cell >= args.max_cells || go_exit || (int)c.id == pci || !capture_left(rx)) {
+        continue;
+      }
+      std::string log2 = path && *path ? std::string(path) + ".cell" + std::to_string(n_cell + 1) : "";
+      FILE*       f2   = stdout;
+      if (!log2.empty() && !(f2 = fopen(log2.c_str(), "w"))) {
+        perror(log2.c_str());
+        continue;
+      }
+      si_state_t  st2;
+      int         pci2  = -1;
+      double      t1    = rx_clock(rx);
+      const char* s2    = process_carrier(rx, args, earfcn, gain, offset, f2, st2, pci2, capture_center, &c);
+      // a cell left at the MIB or SIB1 (bad timing lock): once more, as for the first cell
+      for (int k = 1; k < 2 && (strcmp(s2, "mib") == 0 || strcmp(s2, "sib1") == 0) && !go_exit && !rx.from_buf &&
+                      rx_clock(rx) - t1 < args.carrier_s;
+           k++) {
+        const char* again = process_carrier(rx, args, earfcn, gain, offset, f2, st2, pci2, capture_center, &c);
+        if (strcmp(again, "nocell") != 0 && strcmp(again, "error") != 0 && strcmp(again, "other") != 0) {
+          s2 = again;
+        }
+      }
+      if (pci2 < 0) { // MIB not decoded: that PSS group was a false detection or too weak
+        printf("EARFCN %d: PCI %u (PSR %.1f) seen by the search, no MIB: not a cell here\n", earfcn, c.id, c.psr);
+        if (f2 != stdout) {
+          fclose(f2);
+          remove(log2.c_str());
+        }
+        continue;
+      }
+      printf("EARFCN %d: extra cell PCI %d (PSR %.1f): %s\n", earfcn, pci2, c.psr, s2);
+      log_rsrp(f2, st2);
+      log_line(f2, "DEC", std::string("[decoder] done ") + s2);
+      if (f2 != stdout) {
+        fclose(f2);
+        printf("extra %d %s\n", earfcn, log2.c_str());
+      }
+      n_cell++;
+    }
   }
   return status;
 }

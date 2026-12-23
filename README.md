@@ -2142,6 +2142,47 @@ Changes in this fork, newest last, with the reason for each.
       offsets per band and width, NR via `rsrp_offsets_nr.json`), add NR 516970/528030, look at LTE 6400/3625/300 and GSM
       detection, then a second drive to validate the calibration.
 
+77. **LTE: several cells per carrier** (2026-12-23, `lte_sib_decoder -N`, `sib-scan.sh -N`; cloud-tested for syntax
+    only, NOT yet run on air). Decision 76 found that CellCensus returned one cell per carrier while the Securcube sees
+    2.0 per LTE carrier. The PSS/SSS search already returns up to three candidates per carrier (one per N_id_2, PSR
+    order) but the decoder stopped at the first one whose MIB decoded. Now the candidates the first search saw after
+    that one are kept and, once the first cell is finished, each is locked on (no new search: a PSS group the search did not
+    see costs nothing), its MIB is decoded and the whole chain (SIB1, SI messages, RSRP) runs again with its own state.
+    - Up to `-N` cells per carrier (default 3; `-N 1` = the old behaviour). A candidate whose MIB does not decode is dropped
+      (`PCI n seen by the search, no MIB: not a cell here`). A cell left at the MIB or SIB1 gets one more try.
+    - Each extra cell has its own log (`<log>.cell2`, `.cell3`), announced as `extra <earfcn> <file>` before `done`.
+      `sib-scan.sh` saves each with `parse_save_sib.py` as **its own reading** (own PCI, CGI, RSRP, SIBs); `cells.sqlite`
+      (legacy, one row per EARFCN) only gets the first cell. It works in the single-carrier, `scan` and `wide` paths.
+    - An image without `-N` makes `sib-scan.sh` print a note and keep one cell per carrier.
+    - **Limits**: two sectors with the same N_id_2 (PCI mod 3) have the same PSS and come out as one candidate; the
+      candidates are those of the first search only, so a cell the first search missed is not found; each extra cell
+      costs seconds (SI wait). **Test on air** (VM): `sib-scan.sh -X -K "6200 6400 3625 1300" ...` and compare the
+      readings per EARFCN and the run time with `-N 1`; look for `extra` lines and for PCIs per carrier.
+      Not done: the same for 5G (next PR; `nr_ssb_scan -m` already takes a second cell).
+    - **First on-air test (VM, 4 runs of 10 carriers): FAILED, then fixed.** `parse_save_sib.py` reuses the reading of the same
+      (scan, EARFCN) to complete a retry, so an extra cell overwrote the PCI, MIB, RSRP and bandwidth of the first cell's
+      reading (CGI and SIBs stayed the first cell's: a PCI from one cell with the identity of another). Fix:
+      `parse_save_sib.py --new-reading` (always its own row), passed by `sib-scan.sh` for the extra logs; reproduced
+      and checked in the cloud with two fake logs for one EARFCN (old behaviour: 1 row with the second PCI; now 2 rows).
+    - What that run also showed: real extra cells were rare here (2 MIB-only candidates in 4 runs, none with SIB1; 7 of the
+      candidates per run did not decode a MIB), and the run took 21-42 % longer with `-N 3` (the failed candidates and
+      the extra cells). The decoder now prints the PSR of each candidate and of each extra cell, so a PSR threshold
+      can be chosen from data instead of guessing. The gain is expected where sectors of one site share a carrier
+      (the Securcube drive), not at every place.
+    - Seen in the same test and not caused by this change: changing `-N` restarts the persistent decoder (its settings are
+      compared), and reopening the bladeRF in the VM dropped it from the USB bus once (19:25-19:31); `sib-scan.sh` then
+      went through every carrier with "Unable to open device", exited 0 and did not stop after 3 SDR errors. To be fixed
+      separately (open item).
+    - **Second on-air test (e3a0e70, 3 runs of the same 10 carriers, `-N 3`)**: the merge bug is gone (extra cells are their own
+      rows, different PCI, no mixed SIBs; `cells.sqlite` still one row per EARFCN; first cell of each EARFCN unchanged);
+      0 radio/decoding errors; 64 s on average (59-68) against 75 s for the one valid `-N 1` run (so no measurable cost);
+      11 / 10 / 11 readings, 7.7 complete on average. Extra cells seen: 3 in 3 runs, all MIB only (PSR 2.7-3.6; no SIB1,
+      hence no RSRP: likely weak sectors under the interference of the strongest cell of the carrier). Candidates that
+      gave no MIB: 20 in 3 runs, PSR 2.0-5.2, no clean threshold (one real cell gave "no MIB" at 4.4 and 5.2 and a MIB
+      at 2.7; dropping PSR < 2.4 would remove 11 of 20). So: default kept at 3, the gain has to be measured where sectors
+      share a carrier at similar strength (the Securcube drive). Ideas if it stays MIB-only: 3 acquisitions per extra cell
+      (the first cell has 4), PSR threshold 2.4.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

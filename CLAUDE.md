@@ -390,5 +390,9 @@ cannot be tested end-to-end without it.
     CellCensus gives one cell per carrier (Securcube ~2); LTE RSRP +26..+40 dB (grows ~6-7 dB per channel-width doubling), NR n28 +13 / n78 -8 dB.
     To do, in this order: several cells per carrier, RSRP calibration (+ `rsrp_offsets_nr.json`), NR 516970/528030 in the list, LTE 6400/3625/300, GSM
     detection, second drive to validate. Raw data and report stay in `notes/` (git-ignored).
+    **2026-12-23 (README 77)**: LTE several cells per carrier (`lte_sib_decoder -N`, default 3; `sib-scan.sh -N`): extra cells from the
+    first search's other PSS groups, each its own reading (`extra <earfcn> <log>` lines); syntax-checked only, image rebuild + on-air test
+    needed (compare readings per EARFCN and time with `-N 1`). Next: the same for 5G, then RSRP calibration.
+    Tested on air 2026-12-23 (after the `--new-reading` fix): works, no errors, no extra time, but extra cells only reach the MIB here; measure at the drive.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
