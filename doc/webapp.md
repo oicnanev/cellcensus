@@ -29,6 +29,9 @@ Open <http://localhost:8080>. It shows:
   `vol/webapp/static/logos/` (`268-01.svg`, `.png`, ...) replace the badges;
   they stay out of git (trademarks, public repository). Page only: nothing in
   the database, no effect on scanning.
+- **GPS badge** in the header: green *GPS ±N m* while gpsd fixes arrive, amber *browser/manual position (not GPS)* when the
+  readings use the browser or a map position, red *no position* or *GPS silent N s* (no gpsd fix for 10 s; the server falls
+  back to the browser position after 30 s).
 - **Repeat until Stop** (tick box above Run): the server starts the same scan
   again as soon as it ends, e.g. while driving; each run is its own scan in the
   database. Unticked during a run, that run is the last; Stop ends it at once.

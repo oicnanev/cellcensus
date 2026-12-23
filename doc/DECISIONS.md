@@ -1550,3 +1550,8 @@ Back to the [README](../README.md).
     dragging or scrolling the map turns it off, the button turns it on again and re-centres. Reading popups grew
     wider than their balloon (CGI, PLMN badges): table cells no longer wrap, the balloon may be up to 560 px
     wide and the table scrolls inside it (40 % of the window height). Page only; restart the service after pulling.
+
+85. **Web app: GPS badge in the header** (2026-12-23). The source of the position was one small line in the Location card, so a
+    drive could run for a while on the browser's Wi-Fi position or a stale fix without anyone noticing. A badge next to the
+    run state shows it: green (gpsd fix, with accuracy), amber (browser or manual position, not a GPS), red (no position, or
+    gpsd silent for more than 10 s). Page only: the server and the readings are unchanged. Restart the service after pulling.

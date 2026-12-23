@@ -243,7 +243,30 @@ map.on("click", async (e) => {
 
 // ---------- location ----------
 
+// GPS indicator in the header: green = gpsd fix arriving, amber = browser/manual position (not a
+// GPS), red = no position or gpsd silent. Fixes arrive about once a second; 10 s without one is stale.
+let lastLoc = null;
+let lastLocAt = 0;
+function updateGpsBadge() {
+  const b = $("#gpsbadge");
+  let cls = "gps-none", text = "no position";
+  if (lastLoc) {
+    const age = (Date.now() - lastLocAt) / 1000;
+    const acc = lastLoc.accuracy != null ? ` ±${Math.round(lastLoc.accuracy)} m` : "";
+    if (lastLoc.source === "gpsd") {
+      if (age > 10) { cls = "gps-none"; text = `GPS silent ${Math.round(age)} s`; }
+      else { cls = "gps-ok"; text = "GPS" + acc; }
+    } else {
+      cls = "gps-warn"; text = `${lastLoc.source} position${acc} (not GPS)`;
+    }
+  }
+  b.className = "badge " + cls;
+  b.textContent = text;
+}
+setInterval(updateGpsBadge, 2000);
+
 function showLocation(loc) {
+  lastLoc = loc; lastLocAt = Date.now(); updateGpsBadge();
   const t = $("#loc-text");
   if (!loc) {
     t.textContent = "no position yet";

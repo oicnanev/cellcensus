@@ -180,3 +180,8 @@ dialog pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow: 
   main { grid-template-columns: minmax(0, 1fr); }
   .content { grid-template-rows: 320px auto; }
 }
+
+/* GPS indicator in the header */
+.badge.gps-ok { background: var(--ok); color: #fff; }
+.badge.gps-warn { background: #d97706; color: #fff; }
+.badge.gps-none { background: #dc2626; color: #fff; }
