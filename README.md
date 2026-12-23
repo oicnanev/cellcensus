@@ -17,7 +17,12 @@ This is a fork of [godfuzz3r/lte-sib-parser](https://github.com/godfuzz3r/lte-si
 web app) is listed with its reasons in [Changes and design decisions](doc/DECISIONS.md).
 
 ![Web app with demo data](doc/webapp.png)
-*The web app, with fictitious demo data.*
+*The web app on a made-up drive (fictitious data): the route coloured by signal strength, one reading per cell and place.*
+
+The web app also has views for **Tracks** (every drive with distance, speed and cells per technology), **Best cells**
+(the strongest cells around a point, ranked per operator and technology, with their reselection priority) and a
+**Summary**, plus a **driving mode** that shows only the map and big numbers while a run is going.
+See the [screenshots](doc/webapp.md#screenshots).
 
 > **srsue never transmits.** `worker/rx_only.patch` turns srsue's radio TX functions into no-ops. The
 > upstream project relied on `sib_logger.patch` for this, but that patch only changes log levels: srsue would
@@ -75,7 +80,7 @@ Gain and antenna settings decide whether cells decode at all: [Gain and antennas
 | [doc/install.md](doc/install.md) | Docker per distribution, host tools, GPS (gpsd, phone, USB 3 noise), RTL-SDR |
 | [doc/lte-scan.md](doc/lte-scan.md) | How the 4G scan works, every `sib-scan.sh` option, timeouts, reading results, helper scripts, known limitations |
 | [doc/sdrs.md](doc/sdrs.md) | HackRF, bladeRF, LimeSDR, USRP; gain and antennas; driving checklist (bladeRF in a VM) |
-| [doc/webapp.md](doc/webapp.md) | The web app: form, known EARFCNs, several bands, location, security, systemd |
+| [doc/webapp.md](doc/webapp.md) | The web app: screenshots, form, map and table, tracks, best cells, summary, driving mode, known EARFCNs, several bands, location, security, systemd |
 | [doc/gsm.md](doc/gsm.md) | 2G (GSM-900/DCS-1800) |
 | [doc/nr-5g.md](doc/nr-5g.md) | 5G NR: SSB, MIB, SIB1, SIB2-5 |
 | [doc/database.md](doc/database.md) | The readings database: tables, columns, export |

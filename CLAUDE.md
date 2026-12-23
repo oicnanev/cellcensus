@@ -40,7 +40,9 @@ Scan logic (driven by `vol/sib-scan.sh`):
     per EARFCN) and `readings.sqlite` (tables `scans`, `readings`: every
     reading with location, PCI, CGI, RSRP, MIB/SIBs; see `readings_db.py`).
   - `webapp/` — local web app: `server.py` (stdlib, SSE, 127.0.0.1:8080) and
-    `static/` (index.html, app.js, style.css; Leaflet from cdnjs, OSM tiles).
+    `analysis.py` (tracks, best cells, summary), `static/` (index.html, app.js, views.js = tabs and
+    driving mode, style.css; Leaflet from cdnjs, OSM tiles). Track descriptions: `output/tracks_meta.json`.
+    `demo/` = fictitious database + `screenshots.js` for the pictures in `doc/` (README 90).
     Location: gpsd (`scripts/location.py`) > browser geolocation > manual map
     position; effective position written to `/tmp/lte_location.json`.
 - `README.md` (short) + `doc/*.md` (usage per topic, `doc/DECISIONS.md` = numbered decisions).
@@ -209,8 +211,9 @@ cannot be tested end-to-end without it.
 14. ✅ Learned EARFCNs persisted in `vol/output/earfcns_learned.json`
     (server.update_learned, start/end of each run), Known EARFCNs panel,
     `/api/earfcns`. README screenshot `doc/webapp.png` from fictitious data:
-    `vol/webapp/demo/make_demo_db.py` + `server.py --port 8081 --db ... --learned ...`
-    in a separate container, headless Firefox with `?view=38.70790,-9.13705,17&theme=light`.
+    `vol/webapp/demo/make_demo_db.py` + `server.py --port 8081 --db ... --learned ... --tracks ...`
+    in a separate container; since 2026-12-23 five pictures (map, tracks, best cells, summary, driving
+    mode) from `vol/webapp/demo/screenshots.js` (README 90).
     Never screenshot real data for the repo.
 15. ✅ portugal.txt cross-checked with portugaltowers.eu/espetro (community-measured
     carrier centres): identical for B20/B8/B3/B1/B7; added B28 9359, 9468 (21 EARFCNs).

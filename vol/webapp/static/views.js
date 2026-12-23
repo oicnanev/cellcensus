@@ -256,7 +256,7 @@ async function loadSummary() {
   const maxOp = Math.max(1, ...s.operators.map((o) => o["5G"] + o["4G"] + o["2G"]));
   const bars = s.operators.map((o) => {
     const seg = (t) => (o[t] ? `<span class="seg tech-bg-${t}" style="width:${(o[t] / maxOp) * 100}%" title="${t}: ${o[t]} cells">${o[t]}</span>` : "");
-    return `<div class="bar-row"><span class="bar-label">${o.operator === "?" ? "?" : plmnHtml(o.operator)}</span><span class="bar">${seg("5G")}${seg("4G")}${seg("2G")}</span></div>`;
+    return `<div class="bar-row"><span class="bar-label">${o.operator === "?" ? "unknown" : plmnHtml(o.operator)}</span><span class="bar">${seg("5G")}${seg("4G")}${seg("2G")}</span></div>`;
   }).join("");
   const maxDay = Math.max(1, ...s.days.map((d) => d.readings));
   const days = s.days.map((d) => `<div class="col" title="${esc(d.date)}: ${d.readings} readings"><span class="colbar" style="height:${(d.readings / maxDay) * 100}%"></span><span class="collabel">${esc(d.date.slice(5))}</span></div>`).join("");

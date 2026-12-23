@@ -144,13 +144,14 @@ Rescan the EARFCNs of an earlier scan:
 | `vol/helpers/srsue-debug.sh <earfcn> <gain> [srsue args]` | run srsue for 15 s with verbose logs, show sync peaks and decoded messages (`DEV=bladeRF ARGS= SECS=25` for a bladeRF) |
 | `vol/scripts/readings_db.py` | readings database schema, SIB1 → CGI decoding, `new-scan`/`set-ppm`/`end-scan` commands |
 | `vol/scripts/location.py` | current position: gpsd, else the web app's location file |
-| `vol/webapp/server.py` | the web app (`--port`, `--db` readings database, `--learned` learned-EARFCN file) |
+| `vol/webapp/server.py` | the web app (`--port`, `--db` readings database, `--learned` learned-EARFCN file, `--tracks` track descriptions file) |
 | `vol/scripts/gsm_scan.py [--sdr hackrf] [--bands 900 1800]` | 2G scan: GSM-900/DCS-1800 cells into the readings database (see [2G (GSM)](gsm.md#2g-gsm)) |
 | `vol/scripts/gsm_decode.py <file.iq> -f <Hz> -r <rate>` | decode every GSM BCCH in a capture file (library used by `gsm_scan.py`; numpy version of `gsm_decoder`) |
 | `gsm_decoder -i <file.iq> -f <Hz> -r <rate> -a "<arfcns>"` | (in the image) the GSM decoder in C++: one JSON line per cell, SI messages as hex |
 | `vol/scripts/wide_chunks.py -b <band>` | split a band into the wide captures used by `sib-scan.sh -S` with a bladeRF (centre and EARFCN range per capture) |
 | `vol/scripts/check_earfcns.py -e "<earfcns>"` | check EARFCNs for cells with PSS/SSS, measure the clock (`-p auto`) |
-| `vol/webapp/demo/make_demo_db.py <db>` | readings database with fictitious data (test PLMN 001-01), for demos and screenshots |
+| `vol/webapp/demo/make_demo_db.py <db> [tracks.json]` | readings database with fictitious data (test PLMN 001-01, a made-up drive), for demos and screenshots |
+| `vol/webapp/demo/screenshots.js <url> <dir>` | takes the web app pictures of `doc/` from a server running on the demo database (see [Screenshots for the docs](webapp.md#screenshots-for-the-docs)) |
 
 ## Known limitations
 

@@ -1064,17 +1064,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global READINGS_DB, LEARNED
+    global READINGS_DB, LEARNED, TRACKS_META
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--db", help="readings database (default %s)" % READINGS_DB)
     ap.add_argument("--learned", help="learned EARFCNs file (default %s)" % LEARNED)
+    ap.add_argument("--tracks", help="track descriptions and favourites file (default %s)" % TRACKS_META)
     a = ap.parse_args()
     if a.db:
         READINGS_DB = os.path.abspath(a.db)
     if a.learned:
         LEARNED = os.path.abspath(a.learned)
+    if a.tracks:
+        TRACKS_META = os.path.abspath(a.tracks)
     os.makedirs(os.path.dirname(READINGS_DB), exist_ok=True)
     readings_db.connect(READINGS_DB).close()
     # start from the browser/map (none yet) or gpsd; drop a stale file from an old run
