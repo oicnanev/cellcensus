@@ -14,6 +14,8 @@ show_help () {
   -A      receive antennas for lte_sib_decoder: 1 (RX1, default) or 2 (bladeRF
           RX1 + RX2, combined; helps cells with interference from a nearby
           sector: more complete SIBs, fewer re-acquisitions)
+  -N      with lte_sib_decoder: cells decoded per carrier, 1-3 (default 3: the strongest and the other
+          sectors the search sees, each its own reading; 1 = only the strongest)
   -r      force srsue rf sample rate in Hz, srsue decimates in software
           (the ratio to the cell's sample rate must be an integer).
           Default with -d bladeRF: 30.72e6 (sample-rate changes take ~4 s
@@ -120,7 +122,7 @@ DEC_ATTACHED=0
 # and answers go through two FIFOs, which gsm_scan.py uses too
 dec_attach () {
   [[ $DEC_ATTACHED -eq 1 ]] && return 0
-  local cfg="$nof_rx|$device_name|$device_args|${dec_srate[*]}"
+  local cfg="$nof_rx|$device_name|$device_args|${dec_srate[*]}|${dec_cells[*]}"
   local pid=""
   [[ -r $DEC_PREFIX.pid ]] && pid=$(<$DEC_PREFIX.pid)
   if [[ -n $pid ]] && kill -0 $pid 2>/dev/null && [[ $(cat $DEC_PREFIX.cfg 2>/dev/null) != "$cfg" ]]; then
@@ -132,7 +134,7 @@ dec_attach () {
     rm -f $DEC_PREFIX.in $DEC_PREFIX.out $DEC_PREFIX.pid
     mkfifo $DEC_PREFIX.in $DEC_PREFIX.out
     echo "$cfg" > $DEC_PREFIX.cfg
-    setsid lte_sib_decoder -s -D $DEC_PREFIX -A "$nof_rx" -d "$device_name" -a "$device_args" "${dec_srate[@]}" \
+    setsid lte_sib_decoder -s -D $DEC_PREFIX -A "$nof_rx" -d "$device_name" -a "$device_args" "${dec_srate[@]}" "${dec_cells[@]}" \
         >>$DEC_PREFIX.log 2>&1 </dev/null &
     pid=$!
     echo $pid > $DEC_PREFIX.pid
@@ -185,7 +187,7 @@ dec_abort () {
 dec_start () {
   [[ $keep_decoder -eq 1 ]] && { dec_attach; return; }
   [[ -n $DEC_PID ]] && kill -0 $DEC_PID 2>/dev/null && return 0
-  coproc DEC { exec lte_sib_decoder -s -A "$nof_rx" -d "$device_name" -a "$device_args" "${dec_srate[@]}" 2>&1; }
+  coproc DEC { exec lte_sib_decoder -s -A "$nof_rx" -d "$device_name" -a "$device_args" "${dec_srate[@]}" "${dec_cells[@]}" 2>&1; }
   DEC_PID=$DEC_PID
   local line
   while read -r -t 60 -u "${DEC[0]}" line; do
@@ -211,7 +213,7 @@ dec_stop () {
 
 # a carrier the decoder finished: save its log, note its CFO for -p auto
 dec_save () {
-  local e=$1 log=$2
+  local e=$1 log=$2 extra=${3:-0}
   local f
   f=$(python3 $PY_PATH/earfcn_to_freq.py $e)
   local cfo
@@ -220,8 +222,20 @@ dec_save () {
     cfo_ppm+=($(python3 -c "print(round($cfo * 1e9 / $f, 2))"))
   fi
   # the log is complete: parse_save_sib stops at its "[decoder] done" line
-  python3 $PY_PATH/parse_save_sib.py -f "$log" -t 30 -T 30 -e "$e" -d "$database" \
+  # another sector of the carrier (extra=1): its own reading only; cells.sqlite keeps one row per EARFCN
+  local legacy=(-d "$database")
+  [[ $extra -eq 1 ]] && legacy=()
+  python3 $PY_PATH/parse_save_sib.py -f "$log" -t 30 -T 30 -e "$e" "${legacy[@]}" \
       -R "$readings_database" -I "$scan_id" -L "$location_file" -o "$log" --detection decoder
+  [[ $extra -eq 1 ]] && rm -f "$log"
+}
+# the extra cells of a carrier the decoder announced ("extra <earfcn> <log>" lines)
+dec_save_extras () {
+  local e=$1 x
+  shift
+  for x in "$@"; do
+    dec_save "$e" "$x" 1
+  done
 }
 
 # stop srsue. In a VM, kill -9 while srsue streams from a USB SDR made the
@@ -259,6 +273,8 @@ srate_args=()
 ppm="0"
 use_decoder=""
 nof_rx=1
+max_cells=3
+dec_cells=()
 
 do_cellsearch=1
 do_sweep=0
@@ -274,7 +290,7 @@ keep_decoder=0
 earfcn_need_scan=()
 earfcn_scanned=()
 
-while getopts "s:e:b:a:d:g:G:r:p:t:T:hq:K:W:Swx:y:nD:R:L:XUZPA:?" opt; do
+while getopts "s:e:b:a:d:g:G:r:p:t:T:hq:K:W:Swx:y:nD:R:L:XUZPA:N:?" opt; do
   case "$opt" in
     h|\?)
       show_help
@@ -334,6 +350,8 @@ while getopts "s:e:b:a:d:g:G:r:p:t:T:hq:K:W:Swx:y:nD:R:L:XUZPA:?" opt; do
       ;;
     A)  nof_rx=$OPTARG
       ;;
+    N)  max_cells=$OPTARG
+      ;;
   esac
 done
 
@@ -352,6 +370,14 @@ if [[ $use_decoder -eq 1 ]] && ! HOME=/tmp lte_sib_decoder -h 2>&1 | grep -q -- 
   echo "WARNING: lte_sib_decoder in the image is older than the scripts (no -A):"
   echo "WARNING: rebuild it (docker compose build) and restart the web app; using srsue"
   use_decoder=0
+fi
+# several cells per carrier needs a decoder with -N (older image: one cell per carrier)
+if [[ $use_decoder -eq 1 ]]; then
+  if HOME=/tmp lte_sib_decoder -h 2>&1 | grep -q -- "^ *-N "; then
+    dec_cells=(-N "$max_cells")
+  elif [[ $max_cells -gt 1 ]]; then
+    echo "NOTE: lte_sib_decoder in the image has no -N (one cell per carrier): rebuild the image for several cells"
+  fi
 fi
 if [[ $keep_decoder -eq 1 ]]; then
   if [[ $use_decoder -ne 1 ]]; then
@@ -625,13 +651,16 @@ while true; do
               echo "[decoder] connecting to $earfcn"
               echo "$earfcn $gain $freq_offset $SRSUELOG" >&"${DEC[1]}"
               sdr_err=0
+              extras=()
               while read -r -t 120 -u "${DEC[0]}" line; do
                 echo "$line"
+                [[ $line == "extra $earfcn "* ]] && extras+=("${line#extra $earfcn }")
                 [[ $line =~ RX\ failed|radio\ read\(s\)\ failed|NIOS\ II|fatal\ IO|transfer\ error|Transfer\ timed ]] && sdr_err=1
                 [[ $line == "done $earfcn error" ]] && sdr_err=1
                 [[ $line == "done $earfcn "* ]] && break
               done
               dec_save "$earfcn" "$SRSUELOG"
+              [[ ${#extras[@]} -gt 0 ]] && dec_save_extras "$earfcn" "${extras[@]}"
               # the SDR vanished from the USB bus (e.g. a bus-power drop in a VM): every
               # carrier then fails after minutes of timeouts, so stop after 3 in a row
               if [[ $sdr_err -eq 1 ]] && ! python3 $PY_PATH/has_mib.py -R "$readings_database" -I "$scan_id" "$earfcn"; then
@@ -813,11 +842,16 @@ while true; do
               fi
               echo "[decoder] scanning EARFCN $lo-$hi (capture at $(( centre / 100000 ))00 kHz)"
               echo "scan $centre 2 $scan_gain $lo $hi $ppm /tmp/wide.$$ $exclude_mhz" >&"${DEC[1]}"
+              extras=()
               while read -r -t 300 -u "${DEC[0]}" line; do
                 echo "$line"
-                if [[ $line =~ ^done\ ([0-9]+)\ ([a-z0-9]+) ]]; then
+                if [[ $line =~ ^extra\ ([0-9]+)\ (.+)$ ]]; then
+                  extras+=("${BASH_REMATCH[2]}")
+                elif [[ $line =~ ^done\ ([0-9]+)\ ([a-z0-9]+) ]]; then
                   e=${BASH_REMATCH[1]}
                   dec_save "$e" "/tmp/wide.$$.$e.log"
+                  [[ ${#extras[@]} -gt 0 ]] && dec_save_extras "$e" "${extras[@]}"
+                  extras=()
                   rm -f "/tmp/wide.$$.$e.log"
                   earfcn_scanned+=($e)
                   found+=($e)

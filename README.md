@@ -2142,6 +2142,24 @@ Changes in this fork, newest last, with the reason for each.
       offsets per band and width, NR via `rsrp_offsets_nr.json`), add NR 516970/528030, look at LTE 6400/3625/300 and GSM
       detection, then a second drive to validate the calibration.
 
+77. **LTE: several cells per carrier** (2026-12-23, `lte_sib_decoder -N`, `sib-scan.sh -N`; cloud-tested for syntax
+    only, NOT yet run on air). Decision 76 found that CellCensus returned one cell per carrier while the Securcube sees
+    2.0 per LTE carrier. The PSS/SSS search already returns up to three candidates per carrier (one per N_id_2, PSR
+    order) but the decoder stopped at the first one whose MIB decoded. Now the candidates the first search saw after
+    that one are kept and, once the first cell is finished, each is locked on (no new search: a PSS group the search did not
+    see costs nothing), its MIB is decoded and the whole chain (SIB1, SI messages, RSRP) runs again with its own state.
+    - Up to `-N` cells per carrier (default 3; `-N 1` = the old behaviour). A candidate whose MIB does not decode is dropped
+      (`PCI n seen by the search, no MIB: not a cell here`). A cell left at the MIB or SIB1 gets one more try.
+    - Each extra cell has its own log (`<log>.cell2`, `.cell3`), announced as `extra <earfcn> <file>` before `done`.
+      `sib-scan.sh` saves each with `parse_save_sib.py` as **its own reading** (own PCI, CGI, RSRP, SIBs); `cells.sqlite`
+      (legacy, one row per EARFCN) only gets the first cell. It works in the single-carrier, `scan` and `wide` paths.
+    - An image without `-N` makes `sib-scan.sh` print a note and keep one cell per carrier.
+    - **Limits**: two sectors with the same N_id_2 (PCI mod 3) have the same PSS and come out as one candidate; the
+      candidates are those of the first search only, so a cell the first search missed is not found; each extra cell
+      costs seconds (SI wait). **Test on air** (VM): `sib-scan.sh -X -K "6200 6400 3625 1300" ...` and compare the
+      readings per EARFCN and the run time with `-N 1`; look for `extra` lines and for PCIs per carrier.
+      Not done: the same for 5G (next PR; `nr_ssb_scan -m` already takes a second cell).
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
