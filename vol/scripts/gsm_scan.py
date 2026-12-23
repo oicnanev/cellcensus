@@ -21,6 +21,7 @@ import select
 import threading
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -50,6 +51,24 @@ SDRS = {
 
 
 DEC_PREFIX = "/tmp/lte_decoder"  # FIFOs of sib-scan.sh -P (lte_sib_decoder -D)
+
+
+def parse_decoder_rate(cfg):
+    """fixed rate of the persistent decoder from the text of its .cfg ("nof_rx|device|args|-r 30.72e6|-N 3"):
+    the value of the "-r" option wherever it sits (it used to be the last field, until -N was added), or None"""
+    m = re.search(r"(?:^|[|\s])-r\s+([0-9.]+(?:[eE][-+]?[0-9]+)?)", cfg)
+    try:
+        return float(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+def decoder_rate():
+    try:
+        with open(DEC_PREFIX + ".cfg") as f:
+            return parse_decoder_rate(f.read())
+    except OSError:
+        return None
 
 
 def decoder_pid():
@@ -322,11 +341,8 @@ def main():
     sdr = a.sdr
     if sdr == "bladerf" and decoder_pid():
         sdr = "bladerf-dec"
-        try:  # the daemon's fixed rate is the last field of its .cfg ("... |-r 61.44e6")
-            if float(open(DEC_PREFIX + ".cfg").read().strip().split("|")[-1].split()[-1]) == 61.44e6:
-                sdr = "bladerf-dec-61"
-        except (OSError, ValueError, IndexError):
-            pass
+        if decoder_rate() == 61.44e6:
+            sdr = "bladerf-dec-61"
         print("[gsm] using the open lte_sib_decoder at %.2f MSPS (no new open of the bladeRF)"
               % (SDRS[sdr]["rate"] / 1e6), flush=True)
         try:

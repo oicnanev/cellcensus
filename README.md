@@ -2204,6 +2204,13 @@ Changes in this fork, newest last, with the reason for each.
       still read 5-12 dB too high (the CellCensus value includes the noise floor; regression slope 0.2-0.4): a noise
       subtraction is not done. GSM is not touched (it is a carrier RSSI, not an RSRP: GSM-900 about -21 dB and DCS about
       -29 dB against the Securcube's value).
+    - **On-air test (VM, same day)**: 12 LTE readings, all `rsrp_cal` = 1, measured within -1.4..+0.9 dB of the formula
+      (raw value - width term + band offset) for 10 of them, +3.5 / +3.7 for two (one with a single earlier value). 5G: 154570
+      (n28) `rsrp_cal` = 1, n1 NULL, n78 weak (SNR -18, no SIB1): the -9 / +15 values are NOT verified on the same cell yet.
+    - **Bug found by that test (from decision 77)**: the persistent decoder's `.cfg` became `1|bladeRF||-r 30.72e6|-N 3`, and
+      `nr_scan.decoder_rate_ok()` and `gsm_scan.py` read the LAST field as the rate, so `nr_scan.py` refused to run ("does not
+      run at 30.72 MSPS") after an LTE scan with `-P`. Both now take the value of the `-r` option wherever it sits
+      (`gsm_scan.parse_decoder_rate`).
     - **Next**: a second drive to validate the offsets on data they were not fitted on (and fill B7, n78 and n1),
       then noise subtraction. Cloud tests: the correction on fake decoder logs (B20 50 PRB -30 -> -61.7;
       B3 100 PRB -20 -> -53.3; srsue untouched), the column migration of an older database.
