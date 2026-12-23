@@ -2219,6 +2219,28 @@ Changes in this fork, newest last, with the reason for each.
       then noise subtraction. Cloud tests: the correction on fake decoder logs (B20 50 PRB -30 -> -61.7;
       B3 100 PRB -20 -> -53.3; srsue untouched), the column migration of an older database.
 
+79. **5G: further cells per carrier searched per N_id_2, with the window fallback** (2026-12-23). The drive
+    (decision 76) gave 1.2 cells per 5G carrier against the Securcube's 2.6, although `nr_ssb_scan -m` existed
+    (decision 67). *Measured first* (VM, home, 2 full lists `--sib1 --keep`, 24 captures, offline with thresholds 0.1 / 0.2 /
+    0.3): no second cell on any carrier at any threshold, the same PCIs in both runs (no cells alternating), only
+    the SIB1 of one cell and the detection of one weak n78 cell varied. Lowering the PBCH threshold added one cell
+    without SIB1. All carriers were weak there (best SNR about -1 dB), so this place cannot tell whether a second
+    cell was there to be seen; the answer needs the drive. *Changed* (two weaknesses seen in the code, not proven on air):
+    the further-cell search ran once over the whole capture and stopped at the first failure (`break`), and
+    a failed PBCH CRC reports nothing (not even the N_id_2 of the peak), so one failing peak hid the other N_id_2 as
+    well. Now each of the two remaining N_id_2 is searched on its own (`nid2_exclude` = the other two), each with the
+    20 ms window fallback the first search has (at most 6 windows, the SSB repeats every 20 ms; a failing carrier costs
+    at most 2 x (1 + 6) searches). Cloud-tested on the synthetic two-cell capture (PCI 500 + 501, 15.36 MSPS, plain and
+    padded with noise to 1.3 s): same cells as before, not slower (1.6 s vs 2.1 s for 1.3 s). Cells with the same PCI mod 3
+    stay invisible (the next step would be to subtract the first cell's SSB). Image rebuild needed; on-air check:
+    `nr_scan.py --sib1` on the list at a place with several 5G sectors, compare cells per carrier with the previous
+    image. Only cells with SIB1 count as success (the user's choice).
+    **On air (VM, home, same day, after the rebuild)**: 0 further cells (as before), 1.0 cells per carrier, 0 errors, 2 full
+    lists `--sib1` in 30 s and 27 s (27 s and 75 s before: no slowdown), SIB1 on 2 and 3 of the 3 and 4 cells (3 and 2 before:
+    it varies per run). The captures of the first measurement were lost (the image rebuild recreated the container), so there is
+    no A/B on the same captures. The new search is therefore only shown to be harmless; it has to be tried at a place with
+    several 5G sectors (the drive, with `--keep`).
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
