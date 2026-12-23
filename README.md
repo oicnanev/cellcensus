@@ -2282,6 +2282,29 @@ Changes in this fork, newest last, with the reason for each.
     no such duplicates (one PLMN per BCCH). To compare with a Securcube export row by row, collapse its rows by
     (cell identity, time) first.
 
+82. **RSRP noise subtraction, 4G** (2026-12-23). Decision 78 left weak cells reading too high (regression slope against
+    the Securcube 0.2-0.4; CellCensus floor about -84 dBm raw against -132 for the Securcube). Cause: srsRAN's `rsrp` is
+    the mean power of the received CRS pilots, `|h + n|^2`, so the noise power per RE is inside it; a cell below the noise
+    floor reads about the floor. *Change* (`lte_sib_decoder`): the 20 per-subframe measurements are averaged in linear power
+    (they were averaged in dB) together with the channel estimator's `noise_estimate`, and
+    `RSRP = mean(rsrp) - k * mean(noise_estimate)` with `k = 1.25` (option `-k`, `-k 0` = the old raw value). Why 1.25:
+    srsRAN estimates the noise as the residual of a pilot against the mean of itself and its four neighbours, which for
+    white noise is 0.8 x the noise power per RE. **Checked on synthetic pilots** (`worker/sib_decoder/chest_noise_check.cc`,
+    srsRAN's own CRS generator + known Gaussian noise, 20 subframes per point): the estimate is 0.80 x the true noise at every
+    SNR from +30 to -12 dB, the raw RSRP is high by 0.2 dB at 12 dB SNR, 1.0 dB at 6 dB, 3.0 dB at 0 dB, 6.9 dB at -6 dB and
+    12.3 dB at -12 dB, and the corrected value is within 0.2 dB of the truth down to -9 dB SNR (-0.7 dB at -12). With a two-tap
+    channel the noise estimate is inflated at high SNR (6x at 30 dB) but it is then negligible against the signal;
+    at 3 dB or less the correction stays within 0.2 dB. *When there is nothing to report*: if the corrected power is not
+    positive or is below half the noise (SNR < -3 dB) the decoder prints **no RSRP line** (the reading keeps PCI/MIB, like a
+    cell without SIB1; the user's choice). The `[powermeasure]` line now also carries the pilot `snr` (dB) the subtraction
+    used; `parse_save_sib.py` ignores it. The per-band offsets of decision 78 were measured on strong cells (Securcube -85 dBm or
+    stronger), where the noise is negligible, so they stay. *NR*: its RSRP is the squared coherent mean of the PSS/SSS
+    over 127 + 127 REs, so the noise only adds `sigma^2/127`: nothing to subtract (it is the fading and CFO that make it read
+    low). *Not done*: 2G (a carrier RSSI includes the noise by definition), recalibrating the offsets with weak cells. **Test on air**
+    (VM): the same list twice, `-k 0` and default (`lte_sib_decoder -k`; `sib-scan.sh` has no option yet, use `lte_sib_decoder`
+    directly or the persistent decoder cfg): strong cells must not move (< 0.5 dB), weak ones drop and the weakest lose the
+    RSRP; then the second drive against the Securcube (the slope should go from 0.2-0.4 towards 1). Image rebuild needed.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

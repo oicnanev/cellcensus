@@ -62,6 +62,7 @@ struct args_t {
   float       carrier_s   = 12;  // total per carrier: new acquisitions while no SIB1
   float       si_s        = 6;   // cap on the wait for the next SI message (see si_wait)
   float       gain_offset = 62;  // srsue's phy.rx_gain_offset, so RSRP values compare
+  float       noise_k     = 1.25f; // -k: RSRP = pilot power - k * chest noise estimate (1.25 = 1 / 0.8, README 82); 0: raw
   int         max_cells   = 3;   // -N: cells decoded per carrier (one per N_id_2 the search sees); 1: only the strongest
   std::string log_file    = "";
   bool        server      = false;
@@ -88,6 +89,8 @@ static void usage(const char* prog)
          "  -l FILE     log file (default stdout, one-carrier mode)\n"
          "  -v          print each cell search attempt\n"
          "  -A N        receive antennas: 1 (RX1) or 2 (RX1 + RX2, diversity)\n"
+         "  -k K        noise subtracted from the RSRP: K x the channel estimator's noise estimate (default 1.25, see README 82;\n"
+         "              0 = the raw pilot power, noise included). No RSRP is reported when the signal is below half the noise.\n"
          "  -N N        cells decoded per carrier (default 3: the strongest and the other PSS groups the search saw; 1 = only the strongest)\n"
          "  -D PREFIX   daemon (implies -s): commands on PREFIX.in, answers on PREFIX.out (FIFOs),\n"
          "              pid in PREFIX.pid; commands also: hello, quit, rec <file> <hz> <s> <gain>\n"
@@ -100,7 +103,7 @@ static void usage(const char* prog)
 static void parse_args(args_t& a, int argc, char** argv)
 {
   int opt;
-  while ((opt = getopt(argc, argv, "e:so:g:d:a:r:t:1:T:l:vA:N:D:I:wh")) != -1) {
+  while ((opt = getopt(argc, argv, "e:so:g:d:a:r:t:1:T:l:vA:N:k:D:I:wh")) != -1) {
     switch (opt) {
       case 'e': a.earfcn = atoi(optarg); break;
       case 's': a.server = true; break;
@@ -118,6 +121,7 @@ static void parse_args(args_t& a, int argc, char** argv)
       case 'I': a.idle_s = atof(optarg); break;
       case 'w': a.warmup = true; break;
       case 'A': a.nof_rx = std::min(std::max(atoi(optarg), 1), MAX_RX); break;
+      case 'k': a.noise_k = std::max(0.0f, (float)atof(optarg)); break;
       case 'N': a.max_cells = std::min(std::max(atoi(optarg), 1), 3); break;
       default: usage(argv[0]); fflush(nullptr); _exit(opt == 'h' ? 0 : 1); // not exit(): see wisdom_save
     }
@@ -348,6 +352,8 @@ struct si_state_t {
   bool             rsrp_done   = false; // measured on the current cell
   bool             rsrp_logged = false; // written (after SIB1, or at the end)
   float            rsrp_dbm    = 0;
+  bool             rsrp_valid  = false; // false: too weak above the noise (nothing is reported)
+  float            rsrp_snr_db = 0;     // pilot SNR the noise subtraction was based on
   bool          done() const
   {
     return have_sib1 && std::includes(received.begin(), received.end(), expected.begin(), expected.end());
@@ -365,9 +371,11 @@ static int sib_number(const std::string& s)
 static void log_rsrp(FILE* f, si_state_t& st)
 {
   if (st.rsrp_done && !st.rsrp_logged) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), "\t[powermeasure]\t[{\"rsrp\":%.1f}]", st.rsrp_dbm);
-    log_line(f, "PHY", buf);
+    if (st.rsrp_valid) {
+      char buf[96];
+      snprintf(buf, sizeof(buf), "\t[powermeasure]\t[{\"rsrp\":%.1f,\"snr\":%.1f}]", st.rsrp_dbm, st.rsrp_snr_db);
+      log_line(f, "PHY", buf);
+    }
     st.rsrp_logged = true;
   }
 }
@@ -803,7 +811,8 @@ static const char* process_carrier(rx_t&         rx,
 
   bool       have_sfn  = false;
   uint32_t   sfn       = 0;
-  float      rsrp_sum  = 0;
+  double     rsrp_sum  = 0; // linear power sums over the 20 measurements (noise subtracted at the end)
+  double     noise_sum = 0;
   int        rsrp_n    = 0;
   double     deadline  = rx_clock(rx) + (st.have_sib1 ? si_wait(st, args.si_s) : args.sib1_s);
   uint32_t   n_sf = 0, n_nosync = 0, n_nosfn = 0, n_dci = 0, n_crc = 0;
@@ -889,10 +898,19 @@ static const char* process_carrier(rx_t&         rx,
       srsran_ue_sync_set_cfo_ref(&ue_sync, ue_dl.chest_res.cfo);
     }
     if (search) {
-      if (!st.rsrp_done && isnormal(ue_dl.chest_res.rsrp_dbm)) {
-        rsrp_sum += ue_dl.chest_res.rsrp_dbm;
+      if (!st.rsrp_done && isnormal(ue_dl.chest_res.rsrp) && isnormal(ue_dl.chest_res.rsrp_dbm)) {
+        rsrp_sum += ue_dl.chest_res.rsrp;
+        noise_sum += std::isnormal(ue_dl.chest_res.noise_estimate) ? ue_dl.chest_res.noise_estimate : 0.0;
         if (++rsrp_n == 20) {
-          st.rsrp_dbm  = rsrp_sum / rsrp_n - (gain + args.gain_offset);
+          // the pilot power includes the noise (|h + n|^2): take it out, the way the channel estimator measures it:
+          // its noise estimate is 0.8 x the noise power per RE for a flat channel (checked on synthetic pilots), so
+          // k = 1.25; a weak cell would otherwise read up to the noise floor. Below SNR -3 dB: no value.
+          const double p_sig   = rsrp_sum / rsrp_n;
+          const double p_noise = args.noise_k * noise_sum / rsrp_n;
+          const double p_corr  = p_sig - p_noise;
+          st.rsrp_valid        = args.noise_k <= 0 || (p_corr > 0 && p_corr >= 0.5 * p_noise);
+          st.rsrp_snr_db       = p_noise > 0 && p_corr > 0 ? (float)(10 * log10(p_corr / p_noise)) : -99.0f;
+          st.rsrp_dbm = (float)(10 * log10(args.noise_k > 0 && p_corr > 0 ? p_corr : p_sig) + 30) - (gain + args.gain_offset);
           st.rsrp_done = true;
         }
       }
