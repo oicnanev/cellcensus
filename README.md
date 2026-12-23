@@ -2183,6 +2183,31 @@ Changes in this fork, newest last, with the reason for each.
       share a carrier at similar strength (the Securcube drive). Ideas if it stays MIB-only: 3 acquisitions per extra cell
       (the first cell has 4), PSR threshold 2.4.
 
+78. **RSRP calibration, 4G and 5G** (2026-12-23). Decision 76 found the 4G RSRP 26-40 dB above the Securcube's, with an
+    error that grew with the channel width (5 / 10 / 20 MHz: +26 / +32 / +39 dB, ~6-7 dB per doubling = `20*log10`
+    of the FFT size, because srsRAN takes the RSRP after an unnormalised FFT), and the 5G one off by +13 dB (n28) and
+    -8 dB (n78). Now, at recording time only (the raw value is not kept; readings saved before this have
+    `rsrp_cal` NULL):
+    - **4G** (`lte_sib_decoder` readings; srsue's are untouched): `parse_save_sib.py` takes the width term
+      `20*log10(N_fft/1024)` out (N_fft from the PRB of the "Found Cell" line: 128 ... 2048) and adds the per-band
+      offset of `vol/helpers/rsrp_offsets_lte.json` (`readings_db.calibrate_lte_rsrp`). Bands without an entry stay raw.
+    - **5G**: `vol/helpers/rsrp_offsets_nr.json` (the mechanism of decision 67) is filled in; n1 has no entry.
+    - New column `rsrp_cal` (1 = corrected; migrated on open). The web app shows no mark yet.
+    - Offsets: median over readings of the same cell within 60 s of the Securcube (median distance between the two
+      positions 140 m), only with the Securcube at -85 dBm or stronger (weaker ones read too high, see below), negated:
+      B20 -31.7 (69 readings), B8 -27.1 (52), B3 -27.3 (25), B1 -21.2 (20), **B7 -20.2 (10 readings only)**, n28 -9.0
+      (21), **n78 +15.0 (9 readings; +7.6 with all 39)**. Measured on ONE drive, with this antenna, these gains
+      (15 below 1 GHz, 40 above; 5G 15 / 40 / 50) and RX1: change them and the offsets change (see Gain and antennas).
+    - **What it does and does not fix** (checked on the same data it was measured on, so only the strong readings are a
+      fair test): for cells at -85 dBm or stronger the median difference is now 0 (it was +25 to +40), the typical
+      error 5-7 dB. The scatter stays at ~10 dB (two instruments, a moving car, a different time). Weaker cells
+      still read 5-12 dB too high (the CellCensus value includes the noise floor; regression slope 0.2-0.4): a noise
+      subtraction is not done. GSM is not touched (it is a carrier RSSI, not an RSRP: GSM-900 about -21 dB and DCS about
+      -29 dB against the Securcube's value).
+    - **Next**: a second drive to validate the offsets on data they were not fitted on (and fill B7, n78 and n1),
+      then noise subtraction. Cloud tests: the correction on fake decoder logs (B20 50 PRB -30 -> -61.7;
+      B3 100 PRB -20 -> -53.3; srsue untouched), the column migration of an older database.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

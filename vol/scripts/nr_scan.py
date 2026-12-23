@@ -313,6 +313,8 @@ def save(conn, scan_id, res, loc):
     fields = {"rat": "NR", "pci": res["pci"], "mib": json.dumps(res["mib"])}
     if "rsrp_dbm" in res:
         fields["rsrp"] = res["rsrp_dbm"]
+        if band_of(freq) in rsrp_offsets():  # offset applied by analyse() (README 78)
+            fields["rsrp_cal"] = 1
     s1 = res.get("sib1")
     if s1 and s1.get("ok"):
         # NR: eci = NCI (36 bit), enb_id = gNB (NCI >> 12), cell_id = NCI & 0xfff, sib1 = the SIB1 as JSON

@@ -1,0 +1,8 @@
+{
+ "_comment": "dB added to the LTE RSRP of lte_sib_decoder per band number, AFTER taking out the channel-width term (20*log10(FFT size/1024), readings_db.calibrate_lte_rsrp). Measured against the Securcube on one drive (2026-12-23, README 78): median of CellCensus minus Securcube over readings of the same cell within 60 s with the Securcube at -85 dBm or stronger, negated. B7 rests on 10 readings only. Remove an entry to leave that band uncalibrated. Re-measure with a second drive.",
+ "20": -31.7,
+ "8": -27.1,
+ "3": -27.3,
+ "1": -21.2,
+ "7": -20.2
+}
