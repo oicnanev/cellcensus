@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Project overview
 
-**CellCensus** (formerly lte-sib-parser; renamed 2026-11-13, README decision 60):
+**CellCensus** (formerly lte-sib-parser; renamed 2026-11-13, decision 60 in doc/DECISIONS.md):
 cellular cell scanner (LTE + GSM) and MIB/SIB parser. Combines srsRAN's `cell_search` with a patched
 `srsue` (TX disabled by `worker/rx_only.patch`) to passively decode broadcast system information from LTE
 cells and store it in SQLite.
@@ -43,6 +43,7 @@ Scan logic (driven by `vol/sib-scan.sh`):
     `static/` (index.html, app.js, style.css; Leaflet from cdnjs, OSM tiles).
     Location: gpsd (`scripts/location.py`) > browser geolocation > manual map
     position; effective position written to `/tmp/lte_location.json`.
+- `README.md` (short) + `doc/*.md` (usage per topic, `doc/DECISIONS.md` = numbered decisions).
 - `run.sh` — runs the built image interactively with USB/X11 access.
 - `docker-compose.yml` — `worker` (shell: `docker compose run --rm worker`) and
   `webapp` (`docker compose up webapp`, host network, `init: true`); both share
@@ -63,9 +64,13 @@ cannot be tested end-to-end without it.
 
 ## Conventions
 
-- **Every change and design decision goes into README.md** (section "Changes
-  and design decisions" + affected usage docs), in the same commit. README is
-  in English and lists per-distro install commands. Talk to the user in PT-PT.
+- **Every change and design decision goes into `doc/DECISIONS.md`** (next number at the
+  end; add it to the topic index at the top) **and the affected usage page**, in the same
+  commit. Docs are in English; `README.md` is short (overview, quick start, SDR table, links)
+  and the detail lives in `doc/`: `install.md`, `lte-scan.md` (sib-scan options),
+  `sdrs.md` (HackRF/bladeRF/gain), `webapp.md`, `gsm.md`, `nr-5g.md`, `database.md`.
+  Existing "README N" references in this file and in code comments mean decision N of
+  `doc/DECISIONS.md`. Talk to the user in PT-PT.
 
 - **Pull requests**: only open one when the user asks. Once a PR I opened at the user's request
   is open, merge it into `main` straight away (merge commit, `gh api PUT .../pulls/N/merge`
@@ -408,5 +413,8 @@ cannot be tested end-to-end without it.
     **2026-12-23 (README 82)**: 4G RSRP noise subtraction in `lte_sib_decoder` (`-k`, 1.25 x the chest noise estimate): exact on synthetic pilots
     (`worker/sib_decoder/chest_noise_check.cc`) but WRONG on air (the estimate counts channel variation as noise: half the readings lost their RSRP,
     strong cells -3 dB); default is now `-k 0` (raw). NR needs none. Idea if wanted: noise from the OFDM guard bins.
+    **Decided 2026-12-23 (user)**: no "keep captures" field in the web app (disk: 5G ~0.5 GB per cycle with `--sib1`, >2 GB with `--si`; and risk of leaving it on while driving).
+    The 5G further-cell test (README 79) and the 5G/2G capture experiments are done at the user's workplace, by hand: `nr_scan.py --sib1 --keep DIR` (2G: `LTE_GSM_KEEP=DIR`).
+    One reading per PLMN stays rejected (README 81). Nothing is pending for the drive except the offsets validation.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

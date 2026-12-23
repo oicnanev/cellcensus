@@ -20,11 +20,14 @@
 </head>
 <body>
 <header>
+  <button type="button" id="side-toggle" class="theme" style="margin-left:0" title="show or hide the settings bar (B)">☰</button>
   <h1><img src="/static/favicon.svg" alt="" class="logo">CellCensus</h1>
   <span id="state" class="badge idle">idle</span>
   <span id="activity" class="activity"></span>
+  <span id="gpsbadge" class="badge gps-none" title="where the position of the readings comes from">no position</span>
   <span id="timer" class="timer" title="elapsed time of the run (current band)"></span>
-  <button type="button" id="theme" class="theme" title="colour theme: auto follows the system">Auto</button>
+  <button type="button" id="drive" class="theme" style="margin-left:auto" title="driving mode: only the map, big numbers, follows the GPS (D; Esc to leave)">Drive</button>
+  <button type="button" id="theme" class="theme" style="margin-left:6px" title="colour theme: auto follows the system">Auto</button>
   <span id="conn" class="conn" title="live connection to the server"></span>
 </header>
 
@@ -143,8 +146,22 @@
     </section>
   </aside>
 
+  <div class="right" data-view="map">
+  <nav class="tabs" id="tabs">
+    <button type="button" data-v="map" class="active">Map and table</button>
+    <button type="button" data-v="tracks">Tracks</button>
+    <button type="button" data-v="best">Best cells</button>
+    <button type="button" data-v="summary">Summary</button>
+  </nav>
   <section class="content">
+    <div id="hud" hidden>
+      <div class="hud-row"><span id="hud-state" class="badge idle">idle</span><span id="hud-timer" class="hud-big"></span><span id="hud-gps" class="badge gps-none">no position</span></div>
+      <div class="hud-row hud-cells"><span class="tech tech-5G">5G</span><b id="hud-5G">0</b><span class="tech tech-4G">4G</span><b id="hud-4G">0</b><span class="tech tech-2G">2G</span><b id="hud-2G">0</b><span class="muted">this run</span></div>
+      <div class="hud-row hud-drive muted" id="hud-drive"></div>
+      <div class="hud-row"><button type="button" id="hud-stop" class="danger" disabled>Stop</button><button type="button" id="hud-exit">Leave driving mode</button></div>
+    </div>
     <div id="map"></div>
+    <div id="splitter" role="separator" aria-orientation="horizontal" tabindex="0" title="drag to resize the map and the table (double-click: reset, arrow keys: move)"></div>
     <div class="card table-card">
       <div class="table-head">
         <h2>Readings</h2>
@@ -154,6 +171,12 @@
         <label>Technology
           <select id="tech-filter"><option value="">all</option><option value="5G">5G (NR)</option><option value="4G">4G (LTE)</option><option value="2G">2G (GSM)</option></select>
         </label>
+        <label>Search
+          <input id="search" type="search" placeholder="CGI, PCI, PLMN, TAC, EARFCN, 5G..." autocomplete="off" spellcheck="false">
+        </label>
+        <span id="period" class="period" title="only readings made in this period">
+          <button type="button" data-p="1h">1h</button><button type="button" data-p="1d">1d</button><button type="button" data-p="1w">1w</button><button type="button" data-p="all" class="active">All</button>
+        </span>
         <span id="count" class="muted"></span>
         <span class="table-actions">
           <button id="export-csv" type="button" title="the scan chosen in Scan, or all of them: every column, MIB/SIBs as JSON">Export CSV</button>
@@ -176,6 +199,10 @@
       </div>
     </div>
   </section>
+  <section class="view card" id="view-tracks" hidden></section>
+  <section class="view card" id="view-best" hidden></section>
+  <section class="view card" id="view-summary" hidden></section>
+  </div>
 </main>
 
 <dialog id="detail">
@@ -185,6 +212,8 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/views.js"></script>
 </body>
 </html>

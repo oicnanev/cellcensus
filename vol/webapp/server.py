@@ -29,6 +29,8 @@ VOL = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(VOL, "scripts"))
 import location  # noqa: E402
 import readings_db  # noqa: E402
+sys.path.insert(0, HERE)
+import analysis  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 SIB_SCAN = os.path.join(VOL, "sib-scan.sh")
@@ -40,6 +42,7 @@ CELLS_DB = os.path.join(VOL, "output", "cells.sqlite")
 # EARFCNs learned from readings (read, or advertised in SIB5): kept apart from the
 # readings so that deleting them does not forget where carriers are
 LEARNED = os.path.join(VOL, "output", "earfcns_learned.json")
+TRACKS_META = os.path.join(VOL, "output", "tracks_meta.json")  # description and favourite of tracks (keyed by the first scan's start)
 BANDS_DB = os.path.join(VOL, "helpers", "lte_bands.sqlite3")
 DEVICES = {"soapy", "UHD", "bladeRF", ""}
 GPS_STALE_S = 30  # same as location.MAX_FIX_AGE_S: a phone over Wi-Fi has gaps
@@ -207,14 +210,30 @@ def gps_staleness_thread():
 
 SUMMARY_COLS = ("id, scan_id, time, updated, earfcn, band, dl_freq_mhz, pci, mcc, mnc, plmns, "
                 "tac, eci, enb_id, cell_id, cgi, rsrp, bandwidth_mhz, detection, rat, gsm, lat, lon, accuracy_m, location_source, "
-                "location_time, mib IS NOT NULL AS has_mib, "
+                "location_time, mib IS NOT NULL AS has_mib, sib1 AS sib1_raw, "
                 + ", ".join("%s IS NOT NULL AS has_%s" % (s, s) for s in readings_db.SIBS))
+
+
+def announced_sibs(rat, sib1):
+    """SIB numbers that the cell's SIB1 schedules (and so should be broadcast), or None without a SIB1.
+
+    LTE lists SIB3.. as "sibType3" in schedulingInfoList (SIB2 is always in the first SI message and
+    not listed); NR lists SIB2.. the same way. Every such string in the SIB1 JSON is taken."""
+    if sib1 is None:
+        return None
+    found = set(int(m) for m in re.findall(r'"sibType(\d+)"', sib1 if isinstance(sib1, str) else json.dumps(sib1)))
+    if rat != "NR":
+        found.add(2)
+    return sorted(found)
 
 
 def summarize(row):
     d = dict(row)
     d["rat"] = d["rat"] or "LTE"  # NULL means LTE in the database
     d["sibs"] = [int(s[3:]) for s in readings_db.SIBS if d.pop("has_" + s)]
+    raw = d.pop("sib1_raw", None)
+    ann = announced_sibs(d["rat"], raw) if d["rat"] != "GSM" and d.get("detection") != "pss" else None
+    d["missing_sibs"] = [n for n in ann if n not in d["sibs"]] if ann is not None else None
     # GSM: names of the system information messages decoded, not the whole JSON
     gsm = d.pop("gsm")
     try:
@@ -252,6 +271,9 @@ def get_reading(rid):
                 d[k] = json.loads(d[k])
             except ValueError:
                 pass
+    ann = announced_sibs(d.get("rat") or "LTE", d.get("sib1")) if d.get("rat") != "GSM" and d.get("sib1") else None
+    d["announced_sibs"] = ann
+    d["missing_sibs"] = [n for n in ann if not d.get("sib%d" % n)] if ann is not None else None
     return d
 
 
@@ -908,6 +930,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, earfcn_table())
         if path == "/api/scans":
             return self.reply(200, list_scans())
+        if path in ("/api/tracks", "/api/summary", "/api/best-cells"):
+            q = parse_qs(url.query)
+            try:
+                with db() as conn:
+                    if path == "/api/tracks":
+                        return self.reply(200, analysis.tracks(conn, TRACKS_META))
+                    if path == "/api/summary":
+                        return self.reply(200, analysis.summary(conn, TRACKS_META))
+                    lat, lon = float(q["lat"][0]), float(q["lon"][0])
+                    radius = min(max(float(q.get("radius", ["1000"])[0]), 10), 50000)
+                    top = min(max(int(q.get("top", ["10"])[0]), 1), 200)
+                    since = q.get("since", [None])[0]
+                    if since and analysis.parse_time(since) is None:
+                        raise ValueError("since")
+                    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                        raise ValueError("position")
+                    return self.reply(200, analysis.best_cells(conn, lat, lon, radius, since, top))
+            except (KeyError, ValueError, IndexError):
+                return self.reply(400, {"error": "lat, lon (and optional radius, top, since) required"})
         if path == "/api/export.csv":
             sid = parse_qs(url.query).get("scan_id", [None])[0]
             name, data = export_csv(int(sid) if sid and sid.isdigit() else None)
@@ -953,6 +994,17 @@ class Handler(BaseHTTPRequestHandler):
                 hub.repeat = bool(body.get("repeat"))
                 hub.set_status(repeat=hub.repeat)
                 return self.reply(200, {"repeat": hub.repeat})
+            if path == "/api/tracks/meta":
+                key = body.get("key")
+                if not isinstance(key, str) or not key or len(key) > 64:
+                    raise BadRequest("key required")
+                desc = body.get("description")
+                fav = body.get("favorite")
+                if desc is not None and not isinstance(desc, str):
+                    raise BadRequest("description must be text")
+                if fav is not None and not isinstance(fav, bool):
+                    raise BadRequest("favorite must be true or false")
+                return self.reply(200, analysis.save_meta(TRACKS_META, key, desc, fav))
             if path == "/api/clear":
                 if body.get("confirm") is not True:
                     raise BadRequest("confirm required")

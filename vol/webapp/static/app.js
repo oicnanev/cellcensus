@@ -10,6 +10,7 @@ let gpsdActive = false;
 let picking = false;
 let geoWatch = null;
 let lastSentGeo = null;
+let trackFilter = null; // Set of scan ids chosen with "Show on map" in the Tracks view, or null
 let lastGeo = null; // last browser position, resent if the server lost it (restart)
 
 // ---------- theme ----------
@@ -94,10 +95,118 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map);
-const readingsLayer = L.layerGroup().addTo(map);
+const readingsLayer = L.layerGroup();
+const routeLayer = L.layerGroup();
+let heatLayer = null; // leaflet.heat (cdnjs), absent when it could not be loaded
+const layerOn = (() => { try { return JSON.parse(localStorage.getItem("mapLayers")) || {}; } catch (e) { return {}; } })();
+if (layerOn.markers === undefined) layerOn.markers = true;
+if (layerOn.route === undefined) layerOn.route = true;
+if (layerOn.heat === undefined) layerOn.heat = false;
+function applyLayers() {
+  for (const [on, layer] of [[layerOn.markers, readingsLayer], [layerOn.route, routeLayer], [layerOn.heat && heatLayer, heatLayer]]) {
+    if (!layer) continue;
+    if (on && !map.hasLayer(layer)) layer.addTo(map);
+    if (!on && map.hasLayer(layer)) map.removeLayer(layer);
+  }
+  try { localStorage.setItem("mapLayers", JSON.stringify(layerOn)); } catch (e) {}
+}
+const LayersControl = L.Control.extend({
+  options: { position: "topright" },
+  onAdd() {
+    const d = L.DomUtil.create("div", "map-box layer-box");
+    d.innerHTML = [["markers", "Places"], ["route", "Route (by RSRP)"], ["heat", "Heat map"]].map(([k, t]) =>
+      `<label><input type="checkbox" data-k="${k}"${layerOn[k] ? " checked" : ""}${k === "heat" && !window.L.heatLayer ? " disabled title='leaflet.heat not loaded'" : ""}> ${t}</label>`).join("");
+    L.DomEvent.disableClickPropagation(d);
+    d.onchange = (e) => { layerOn[e.target.dataset.k] = e.target.checked; applyLayers(); };
+    return d;
+  },
+});
+new LayersControl().addTo(map);
+const LegendControl = L.Control.extend({
+  options: { position: "bottomleft" },
+  onAdd() {
+    const d = L.DomUtil.create("details", "map-box legend");
+    const sw = (c, t) => `<div><i style="background:${c}"></i>${t}</div>`;
+    d.innerHTML = `<summary>Legend</summary>` +
+      sw(rsrpColor(-70), "RSRP ≥ -80 dBm") + sw(rsrpColor(-85), "-90 … -80") + sw(rsrpColor(-95), "-100 … -90") +
+      sw(rsrpColor(-105), "-110 … -100") + sw(rsrpColor(-120), "< -110") + sw(rsrpColor(null), "no RSRP") +
+      `<div class="legend-sep">Ring = technology of the strongest cell</div>` +
+      Object.entries(TECH_COLOR).map(([t, c]) => `<div><i class="ring" style="border-color:${c}"></i>${t}</div>`).join("") +
+      `<div class="legend-sep">Route: colour of the next place; broken where readings are more than 2 min apart.<br>` +
+      `The map shows what the table shows (scan, technology, search and period filters).</div>`;
+    L.DomEvent.disableClickPropagation(d);
+    return d;
+  },
+});
 let hereMarker = null;
 let hereCircle = null;
 let centred = hasView;
+
+// ---------- map / table splitter ----------
+// drag the bar between them (or use the arrow keys) to give the map or the table more room; the height of the map is remembered
+const content = document.querySelector(".content");
+const splitter = $("#splitter");
+const MAP_MIN = 120, TABLE_MIN = 120;
+function setMapHeight(px, save) {
+  if (px == null) { content.style.removeProperty("--map-h"); }
+  else {
+    const max = content.clientHeight - TABLE_MIN - splitter.offsetHeight - 6;
+    px = Math.max(MAP_MIN, Math.min(px, max));
+    content.style.setProperty("--map-h", px + "px");
+  }
+  if (save) { try { px == null ? localStorage.removeItem("mapHeight") : localStorage.setItem("mapHeight", String(Math.round(px))); } catch (e) {} }
+  map.invalidateSize();
+}
+splitter.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  splitter.setPointerCapture(e.pointerId);
+  splitter.classList.add("drag");
+  const top = $("#map").getBoundingClientRect().top;
+  const move = (ev) => setMapHeight(ev.clientY - top, false);
+  const up = () => {
+    splitter.classList.remove("drag");
+    splitter.removeEventListener("pointermove", move);
+    splitter.removeEventListener("pointerup", up);
+    splitter.removeEventListener("pointercancel", up);
+    try { localStorage.setItem("mapHeight", String(Math.round($("#map").getBoundingClientRect().height))); } catch (e) {}
+  };
+  splitter.addEventListener("pointermove", move);
+  splitter.addEventListener("pointerup", up);
+  splitter.addEventListener("pointercancel", up);
+});
+splitter.addEventListener("dblclick", () => setMapHeight(null, true));
+splitter.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  setMapHeight($("#map").getBoundingClientRect().height + (e.key === "ArrowDown" ? 40 : -40), true);
+});
+window.addEventListener("resize", () => map.invalidateSize());
+{ const saved = Number((() => { try { return localStorage.getItem("mapHeight"); } catch (e) { return null; } })()); if (saved > 0) setMapHeight(saved, false); }
+// follow the current position (on by default, off while a ?view= is given); a drag or zoom by hand
+// turns it off, the "Follow" button on the map turns it on again and re-centres
+let follow = !hasView;
+const FollowControl = L.Control.extend({
+  options: { position: "topleft" },
+  onAdd() {
+    const b = L.DomUtil.create("a", "leaflet-bar follow-btn");
+    b.href = "#"; b.title = "Keep the map centred on the current position";
+    b.textContent = "◎";
+    L.DomEvent.disableClickPropagation(b);
+    L.DomEvent.on(b, "click", (e) => { L.DomEvent.preventDefault(e); setFollow(!follow, true); });
+    this._b = b;
+    return b;
+  },
+});
+const followControl = new FollowControl().addTo(map);
+let lastHere = null;
+function setFollow(on, recentre) {
+  follow = on;
+  followControl._b.classList.toggle("active", on);
+  if (on && recentre && lastHere) map.setView(lastHere, Math.max(map.getZoom(), 15));
+}
+followControl._b.classList.toggle("active", follow);
+map.on("dragstart", () => setFollow(false));
+map.getContainer().addEventListener("wheel", () => setFollow(false), { passive: true });
 
 function rsrpColor(rsrp) {
   if (rsrp == null) return "#9ca3af";
@@ -122,6 +231,9 @@ const techOf = (r) => (isGsm(r) ? "2G" : isNr(r) ? "5G" : "4G");
 const TECH_RANK = { "5G": 0, "4G": 1, "2G": 2 };
 const techHtml = (r) => `<span class="tech tech-${techOf(r)}" title="${isNr(r) ? "NR" : isGsm(r) ? "GSM" : "LTE"}">${techOf(r)}</span>`;
 const TECH_COLOR = { "5G": "#7c3aed", "4G": "#2563eb", "2G": "#b45309" };
+new LegendControl().addTo(map);
+if (window.L.heatLayer) heatLayer = L.heatLayer([], { radius: 18, blur: 16, maxZoom: 17, max: 0.6, minOpacity: 0.35 });
+applyLayers();
 // what stands in for a missing CGI. GSM "BSIC only": the SCH decoded (it only
 // exists in GSM, so not 3G) but no system information did: weak or interfered
 const missingCgi = (r, lteDefault = "") => isGsm(r)
@@ -154,6 +266,31 @@ function plmnHtml(plmns) {
 const decodedText = (r) => isGsm(r)
   ? (r.gsm_si.length ? "SI " + r.gsm_si.map((k) => k.slice(2)).join(" ") : "BSIC only")
   : r.detection === "pss" ? "detected only" : (r.has_mib ? "MIB " : "") + r.sibs.join(" ");
+// SIBs that the cell's SIB1 schedules but that were not decoded: "missing" is [] when complete, null without a SIB1
+const missingHtml = (r) => (r.missing_sibs && r.missing_sibs.length
+  ? ` <span class="miss" title="announced in SIB1, not decoded">missing ${esc(r.missing_sibs.join(" "))}</span>`
+  : r.missing_sibs ? ' <span class="complete" title="every SIB announced in SIB1 was decoded">✓</span>' : "");
+
+// route: the places in time order joined by segments coloured by the best RSRP of the place they lead to; no segment
+// where two places are more than 2 min or 5 km apart (a gap in the drive, or readings without a position in between).
+// Heat map: weight from the best RSRP of each place (-120 dBm cold, -60 dBm hot).
+const ROUTE_GAP_S = 120, ROUTE_JUMP_M = 5000;
+function drawRoute(places) {
+  routeLayer.clearLayers();
+  const pts = [...places.values()].map((list) => ({
+    ll: [list[0].lat, list[0].lon],
+    t: Math.min(...list.map((r) => Date.parse(r.time))),
+    best: Math.max(...list.map((r) => r.rsrp ?? -200)),
+  })).sort((a, b) => a.t - b.t);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if ((b.t - a.t) / 1000 > ROUTE_GAP_S || metres({ lat: a.ll[0], lon: a.ll[1] }, { lat: b.ll[0], lon: b.ll[1] }) > ROUTE_JUMP_M) continue;
+    L.polyline([a.ll, b.ll], { color: rsrpColor(b.best > -200 ? b.best : null), weight: 5, opacity: 0.85, interactive: false }).addTo(routeLayer);
+  }
+  if (heatLayer) {
+    heatLayer.setLatLngs(pts.map((p) => [p.ll[0], p.ll[1], p.best > -200 ? Math.max(0.05, Math.min(1, (p.best + 120) / 60)) : 0.1]));
+  }
+}
 
 function drawReadings() {
   readingsLayer.clearLayers();
@@ -165,6 +302,7 @@ function drawReadings() {
     if (!places.has(key)) places.set(key, []);
     places.get(key).push(r);
   }
+  drawRoute(places);
   for (const list of places.values()) {
     const best = Math.max(...list.map((r) => r.rsrp ?? -200));
     const m = L.circleMarker([list[0].lat, list[0].lon], {
@@ -179,7 +317,7 @@ function drawReadings() {
       `<td>${r.rsrp != null ? esc(r.rsrp) + " dBm" : ""}</td></tr>`).join("");
     m.bindPopup(`<b>${list.length} reading(s)</b><br>${esc(list[0].location_source ?? "")}` +
       (list[0].accuracy_m ? ` ±${Math.round(list[0].accuracy_m)} m` : "") +
-      `<table>${rows}</table>`);
+      `<div class="popup-scroll"><table>${rows}</table></div>`, { maxWidth: 560, minWidth: 220 });
     readingsLayer.addLayer(m);
   }
 }
@@ -197,9 +335,12 @@ function drawHere(loc) {
     hereMarker.setLatLng(ll);
     hereCircle.setLatLng(ll).setRadius(loc.accuracy || 0);
   }
+  lastHere = ll;
   if (!centred) {
     map.setView(ll, 15);
     centred = true;
+  } else if (follow) {
+    map.panTo(ll, { animate: true, duration: 0.5 });
   }
 }
 
@@ -215,7 +356,30 @@ map.on("click", async (e) => {
 
 // ---------- location ----------
 
+// GPS indicator in the header: green = gpsd fix arriving, amber = browser/manual position (not a
+// GPS), red = no position or gpsd silent. Fixes arrive about once a second; 10 s without one is stale.
+let lastLoc = null;
+let lastLocAt = 0;
+function updateGpsBadge() {
+  const b = $("#gpsbadge");
+  let cls = "gps-none", text = "no position";
+  if (lastLoc) {
+    const age = (Date.now() - lastLocAt) / 1000;
+    const acc = lastLoc.accuracy != null ? ` ±${Math.round(lastLoc.accuracy)} m` : "";
+    if (lastLoc.source === "gpsd") {
+      if (age > 10) { cls = "gps-none"; text = `GPS silent ${Math.round(age)} s`; }
+      else { cls = "gps-ok"; text = "GPS" + acc; }
+    } else {
+      cls = "gps-warn"; text = `${lastLoc.source} position${acc} (not GPS)`;
+    }
+  }
+  b.className = "badge " + cls;
+  b.textContent = text;
+}
+setInterval(updateGpsBadge, 2000);
+
 function showLocation(loc) {
+  lastLoc = loc; lastLocAt = Date.now(); updateGpsBadge();
   const t = $("#loc-text");
   if (!loc) {
     t.textContent = "no position yet";
@@ -333,12 +497,26 @@ document.querySelector("#readings thead").onclick = (e) => {
   renderTable();
 };
 
+// period buttons above the table: seconds back from now (0 = everything)
+const PERIODS = { "1h": 3600, "1d": 86400, "1w": 604800, all: 0 };
+let period = "all";
 function filteredReadings() {
   const sid = $("#scan-filter").value;
   const tech = $("#tech-filter").value;
   let all = [...readings.values()];
   if (sid) all = all.filter((r) => String(r.scan_id) === sid);
+  if (trackFilter) all = all.filter((r) => trackFilter.has(r.scan_id));
   if (tech) all = all.filter((r) => techOf(r) === tech);
+  const secs = PERIODS[period];
+  if (secs) { const since = Date.now() - secs * 1000; all = all.filter((r) => Date.parse(r.time) >= since); }
+  const terms = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length) {
+    all = all.filter((r) => {
+      const hay = [techOf(r), r.rat, bandLabel(r.band), r.earfcn, r.pci, r.cgi, r.plmns, r.mcc, r.mnc, r.tac, r.eci, r.enb_id,
+        r.cell_id, r.dl_freq_mhz].join(" ").toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
   return all;
 }
 
@@ -355,7 +533,7 @@ function renderTable(freshId) {
       `<td>${cgiHtml(r)}</td><td>${plmnHtml(r.plmns)}</td><td>${esc(r.tac ?? "")}</td>` +
       `<td>${esc(r.enb_id ?? "")}</td><td>${esc(r.cell_id ?? "")}</td>` +
       `<td class="rsrp" style="color:${rsrpColor(r.rsrp)}">${r.rsrp != null ? esc(r.rsrp) : ""}</td>` +
-      `<td>${esc(sibs)}</td><td>${loc}</td></tr>`;
+      `<td>${esc(sibs)}${missingHtml(r)}</td><td>${loc || '<span class="miss">no position</span>'}</td></tr>`;
   });
   $("#readings tbody").innerHTML = rows.join("");
   $("#count").textContent = `${rows.length} reading(s)`;
@@ -368,6 +546,14 @@ $("#readings tbody").onclick = (e) => {
 };
 $("#scan-filter").onchange = () => renderTable();
 $("#tech-filter").onchange = () => renderTable();
+$("#search").oninput = () => renderTable();
+$("#period").onclick = (e) => {
+  const b = e.target.closest("button[data-p]");
+  if (!b) return;
+  period = b.dataset.p;
+  for (const x of $("#period").children) x.classList.toggle("active", x === b);
+  renderTable();
+};
 
 // export: the scan chosen in the filter, or every scan
 $("#export-csv").onclick = () => {
@@ -426,13 +612,42 @@ async function showDetail(id) {
     ["Accuracy", r.accuracy_m != null ? Math.round(r.accuracy_m) + " m" : ""],
     ["Location source", r.location_source], ["Location time", r.location_time],
   ];
-  const blocks = ["mib", ...Array.from({ length: 13 }, (_, i) => "sib" + (i + 1))]
-    .filter((k) => r[k] != null)
-    .map((k) => `<details${k === "sib1" ? " open" : ""}><summary>${k.toUpperCase()}</summary>` +
-      `<pre>${esc(JSON.stringify(r[k], null, 2))}</pre></details>`);
+  const keys = ["mib", ...Array.from({ length: 13 }, (_, i) => "sib" + (i + 1))].filter((k) => r[k] != null);
+  const miss = r.missing_sibs && r.missing_sibs.length
+    ? `<span class="miss-badge">Missing: ${esc(r.missing_sibs.map((n) => "SIB" + n).join(", "))}</span>`
+    : r.missing_sibs ? '<span class="complete-badge">Complete: every SIB announced in SIB1 was decoded</span>' : "";
   $("#detail-body").innerHTML = "<dl>" + fields.map(([k, v]) =>
-    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + blocks.join("");
+    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + tabsHtml(keys, (k) => r[k], miss);
+  wireTabs($("#detail-body"));
   $("#detail").showModal();
+}
+
+// MIB / SIB1 / ... as tabs with a Copy button (one JSON shown at a time)
+function tabsHtml(keys, get, extra) {
+  if (!keys.length) return extra ? `<div class="tabbar">${extra}</div>` : "";
+  const first = keys.includes("sib1") ? "sib1" : keys[0];
+  return `<div class="tabbar">` + keys.map((k) =>
+    `<button type="button" class="tab${k === first ? " active" : ""}" data-k="${esc(k)}">${esc(k.toUpperCase())}</button>`).join("") +
+    `<span class="tab-extra">${extra || ""}<button type="button" class="tab-copy" title="copy this JSON">Copy</button></span></div>` +
+    keys.map((k) => `<pre class="tab-pane" data-k="${esc(k)}"${k === first ? "" : " hidden"}>${esc(JSON.stringify(get(k), null, 2))}</pre>`).join("");
+}
+function wireTabs(root) {
+  const bar = root.querySelector(".tabbar");
+  if (!bar) return;
+  bar.onclick = (e) => {
+    const t = e.target.closest(".tab");
+    if (t) {
+      for (const b of bar.querySelectorAll(".tab")) b.classList.toggle("active", b === t);
+      for (const p of root.querySelectorAll(".tab-pane")) p.hidden = p.dataset.k !== t.dataset.k;
+    }
+    if (e.target.closest(".tab-copy")) {
+      const pane = root.querySelector(".tab-pane:not([hidden])");
+      const btn = e.target.closest(".tab-copy");
+      if (pane && navigator.clipboard) navigator.clipboard.writeText(pane.textContent).then(() => {
+        btn.textContent = "Copied"; setTimeout(() => (btn.textContent = "Copy"), 1200);
+      }).catch(() => {});
+    }
+  };
 }
 
 function showGsmDetail(r) {
@@ -455,11 +670,11 @@ function showGsmDetail(r) {
     ["Accuracy", r.accuracy_m != null ? Math.round(r.accuracy_m) + " m" : ""],
     ["Location source", r.location_source], ["Location time", r.location_time],
   ];
-  const blocks = Object.keys(si).sort().map((k) =>
-    `<details${k === "si3" ? " open" : ""}><summary>${esc(k.toUpperCase())}</summary>` +
-    `<pre>${esc(JSON.stringify(si[k], null, 2))}</pre></details>`);
+  const sikeys = Object.keys(si).sort();
+  const tabs = tabsHtml(sikeys.includes("si3") ? ["si3", ...sikeys.filter((k) => k !== "si3")] : sikeys, (k) => si[k], "");
   $("#detail-body").innerHTML = "<dl>" + fields.map(([k, v]) =>
-    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + blocks.join("");
+    `<dt>${esc(k)}</dt><dd>${esc(v ?? "")}</dd>`).join("") + "</dl>" + tabs;
+  wireTabs($("#detail-body"));
   $("#detail").showModal();
 }
 
