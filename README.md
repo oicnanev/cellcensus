@@ -2260,6 +2260,28 @@ Changes in this fork, newest last, with the reason for each.
     new per-N_id_2 search showed up (one carrier, MIB only, no SIB1, not counted). `nr_ssb_scan -v` says nothing about the
     best PSS peak of a failed search (level/SNR): a diagnostic line would help the next time.
 
+81. **Correction of decision 76: the LTE carriers "that fail" were a comparison artefact** (2026-12-23). Decision 76
+    reported LTE carrier recall 87 % and three carriers that often give nothing (6400 and 3625 about 35 %, 300
+    about 29 %), and NR 71 %. The comparison keyed a carrier by operator x channel. In shared networks the Securcube
+    reports one cell twice (the same E-UTRAN cell identity under PLMN 268-01 and 268-03, same time and level) while
+    CellCensus keeps one reading with the first PLMN in the CGI (all PLMNs are in `plmns`). Every one of the "missed" rows on
+    6400, 3625, 300 and 1500 was such a duplicate: its cell identity was also reported under 01 and CellCensus had that
+    carrier under 01 at that time (48/48, 61/61, 23/23, 8/8). *Recomputed* (same data, each cell once, carrier = EARFCN /
+    NR-ARFCN, cell = identity, 60 s): **LTE carriers 99 % (100 % at -85 dBm or stronger; every carrier 91-100 %), LTE
+    cells 68 % (67 % strong); NR carriers 83 % (89 % strong; 516970 and 528030, 0 %, were not in the list then, see
+    decision 80), NR cells 33 %.** GSM recomputed afterwards (by ARFCN, +-30 s): **69 %** of the Securcube's 2G
+    carriers (65 % with BSIC), 60-82 % at every Securcube RSSI level (no dependence on the level), GSM900 72 % / DCS1800 61 %; per scan CellCensus sees a
+    median of 28 ARFCNs and the Securcube 12 in the same window, so the gap looks like time/position mismatch (a car at
+    90 km/h moves 375 m in 15 s), not a clear decoder fault: confirm with kept captures on the next drive. So there is **no LTE sync or capture-window problem to investigate**; what is left is the cell
+    level (68 %: the Securcube sees about two cells per carrier, CellCensus now up to 3, decision 77). The report in `notes/` (not
+    in git) was regenerated with the corrected figures. *Decided (user, 2026-12-23): no reading per PLMN.* A shared cell stays one reading and the
+    operators are shown in the existing PLMNs column (web app table, the Details panel and `plmns` in the database; the CGI
+    column carries the first PLMN). Checked in the Securcube data: a cell announced under 268-01 and 268-03 has the same ECI, TAC,
+    PCI and EARFCN under both (1672 of 1672 simultaneous pairs; 134 of 1033 LTE identities appear under both PLMNs, 197 only
+    under 01, 171 only under 03; no NR cell under both), which is what one SIB1 with one cell identity and one TAC and a list of PLMNs gives. GSM has
+    no such duplicates (one PLMN per BCCH). To compare with a Securcube export row by row, collapse its rows by
+    (cell identity, time) first.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

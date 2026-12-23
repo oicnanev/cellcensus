@@ -403,5 +403,7 @@ cannot be tested end-to-end without it.
     image rebuild + on-air check at a place with several sectors needed. Same-PCI-mod-3 cells (subtract the first SSB) not done.
     **2026-12-23 (README 80)**: NR 516970 (n38) and 528030 (n7) added to `nr_portugal.txt`; band table order fixed (n38/n7 before n41), `-d tdd` on TDD bands;
     cloud-checked (plan, bands), not run on air. PRs #13 and #14 merged (RSRP calibration; 5G further cells per N_id_2).
+    **2026-12-23 (README 81)**: the "failing" LTE carriers 6400/3625/300 of README 76 were an artefact (shared networks: the Securcube lists a cell under two PLMNs, we keep one
+    reading); recomputed LTE carriers 99 %, cells 68 %, NR carriers 83 %, cells 33 %. Nothing to fix in the LTE decoder for them; GSM (66 %) not rechecked. PR #15 merged (n38/n7 in the list).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
