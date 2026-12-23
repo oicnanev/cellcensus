@@ -9,6 +9,8 @@
 #   readings_db.py -d <db> end-scan <scan_id>
 import argparse
 import json
+import math
+import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -42,6 +44,7 @@ CREATE TABLE IF NOT EXISTS readings (
     cell_id INTEGER,                -- eci & 0xff
     cgi TEXT,                       -- MCC-MNC-ECI of the first PLMN
     rsrp REAL,                      -- dBm; GSM: RSSI of the BCCH carrier (see gsm_rssi)
+    rsrp_cal INTEGER,               -- 1: rsrp corrected with the per-band offsets (README 78); NULL: raw
     bandwidth_mhz REAL,             -- from the MIB, or estimated by the sweep
     detection TEXT,                 -- srsue or decoder (decoded), pss (sync signals only), gsm
     rat TEXT,                       -- NULL = LTE; GSM: earfcn = ARFCN, pci = BSIC, tac = LAC,
@@ -65,7 +68,43 @@ def now():
 
 # columns added after the first release: added to older databases on connect
 MIGRATIONS = [("readings", "bandwidth_mhz", "REAL"), ("readings", "detection", "TEXT"),
-              ("readings", "rat", "TEXT"), ("readings", "gsm", "TEXT")]
+              ("readings", "rat", "TEXT"), ("readings", "gsm", "TEXT"), ("readings", "rsrp_cal", "INTEGER")]
+
+# LTE RSRP of lte_sib_decoder (README 78): srsRAN measures it after an unnormalised FFT, so it grows with the
+# channel width (about 6 dB per doubling, i.e. 20*log10 of the FFT size); the width term is taken out and a
+# per-band offset (helpers/rsrp_offsets_lte.json, measured against the Securcube) is added
+LTE_RSRP_OFFSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "helpers", "rsrp_offsets_lte.json")
+FFT_SIZE = {6: 128, 15: 256, 25: 512, 50: 1024, 75: 1536, 100: 2048}  # by PRB
+
+
+def lte_rsrp_offsets():
+    """{"20": -31.7, ...}: dB added per LTE band after the width term; the file is optional"""
+    try:
+        with open(LTE_RSRP_OFFSETS) as f:
+            return {k: float(v) for k, v in json.load(f).items() if not k.startswith("_")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def calibrate_lte_rsrp(raw, band, nof_prb):
+    """(rsrp, calibrated): the decoder's raw RSRP corrected for the channel width and the band;
+    unchanged (False) when the band has no offset or the width is unknown"""
+    off = lte_offsets_cache().get(str(band))
+    n = FFT_SIZE.get(nof_prb)
+    if off is None or n is None:
+        return raw, False
+    return round(raw - 20 * math.log10(n / 1024.0) + off, 1), True
+
+
+_OFFSETS = None
+
+
+def lte_offsets_cache():
+    global _OFFSETS
+    if _OFFSETS is None:
+        _OFFSETS = lte_rsrp_offsets()
+    return _OFFSETS
+
 
 # MIB dl-Bandwidth -> channel bandwidth in MHz
 MIB_BANDWIDTH = {"n6": 1.4, "n15": 3, "n25": 5, "n50": 10, "n75": 15, "n100": 20}

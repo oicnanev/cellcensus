@@ -11,6 +11,7 @@ import location  # noqa: E402
 import readings_db  # noqa: E402
 
 PCI_RE = re.compile(r"Found Cell:.*PCI=(\d+)")
+PRB_RE = re.compile(r"Found Cell:.*PRB=(\d+)")
 
 
 def last_pci(stdout_file):
@@ -18,6 +19,16 @@ def last_pci(stdout_file):
     try:
         with open(stdout_file, errors="replace") as f:
             found = PCI_RE.findall(f.read())
+    except OSError:
+        return None
+    return int(found[-1]) if found else None
+
+
+def last_prb(stdout_file):
+    """PRB of the last cell the decoder reported (its channel width), or None"""
+    try:
+        with open(stdout_file, errors="replace") as f:
+            found = PRB_RE.findall(f.read())
     except OSError:
         return None
     return int(found[-1]) if found else None
@@ -290,11 +301,17 @@ while True:
                 continue
             # without this the "all retrieved" check below never passed and
             # every cell waited for the full timeout
-            retrieved["rsrp"] = msg["rsrp"]
+            rsrp, calibrated = msg["rsrp"], False
+            if detection == "decoder":
+                # lte_sib_decoder's RSRP: width term out, per-band offset in (README 78)
+                rsrp, calibrated = readings_db.calibrate_lte_rsrp(
+                    msg["rsrp"], earfcn_to_band(earfcn), last_prb(stdout_file))
+                msg["rsrp"] = rsrp
+            retrieved["rsrp"] = rsrp
             print(json.dumps(msg), flush=True)
             if database:
-                write_db(database, earfcn, "rsrp", str(msg["rsrp"]))
-            reading.set(rsrp=msg["rsrp"])
+                write_db(database, earfcn, "rsrp", str(rsrp))
+            reading.set(rsrp=rsrp, **({"rsrp_cal": 1} if calibrated else {}))
 
         # mib
         if "BCCH-BCH-Message" in msg:

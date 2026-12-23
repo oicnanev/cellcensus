@@ -394,5 +394,9 @@ cannot be tested end-to-end without it.
     first search's other PSS groups, each its own reading (`extra <earfcn> <log>` lines); syntax-checked only, image rebuild + on-air test
     needed (compare readings per EARFCN and time with `-N 1`). Next: the same for 5G, then RSRP calibration.
     Tested on air 2026-12-23 (after the `--new-reading` fix): works, no errors, no extra time, but extra cells only reach the MIB here; measure at the drive.
+    **2026-12-23 (README 78)**: RSRP calibration at recording time: 4G decoder readings = width term out (`20*log10(N_fft/1024)`) + per-band
+    offset (`vol/helpers/rsrp_offsets_lte.json`), 5G offsets filled in (`rsrp_offsets_nr.json`: n28 -9, n78 +15), column `rsrp_cal`; measured
+    on ONE drive against the Securcube (strong cells only), B7/n78 rest on 10/9 readings; cloud-tested on fake logs, not run on air. Next: second
+    drive to validate, noise subtraction (weak cells still read high), 2G not touched.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
