@@ -405,5 +405,8 @@ cannot be tested end-to-end without it.
     cloud-checked (plan, bands), not run on air. PRs #13 and #14 merged (RSRP calibration; 5G further cells per N_id_2).
     **2026-12-23 (README 81)**: the "failing" LTE carriers 6400/3625/300 of README 76 were an artefact (shared networks: the Securcube lists a cell under two PLMNs, we keep one
     reading); recomputed LTE carriers 99 %, cells 68 %, NR carriers 83 %, cells 33 %. Nothing to fix in the LTE decoder for them; GSM (66 %) not rechecked. PR #15 merged (n38/n7 in the list).
+    **2026-12-23 (README 82)**: 4G RSRP noise subtraction in `lte_sib_decoder` (`-k`, 1.25 x the chest noise estimate): exact on synthetic pilots
+    (`worker/sib_decoder/chest_noise_check.cc`) but WRONG on air (the estimate counts channel variation as noise: half the readings lost their RSRP,
+    strong cells -3 dB); default is now `-k 0` (raw). NR needs none. Idea if wanted: noise from the OFDM guard bins.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
