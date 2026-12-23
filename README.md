@@ -2241,6 +2241,25 @@ Changes in this fork, newest last, with the reason for each.
     no A/B on the same captures. The new search is therefore only shown to be harmless; it has to be tried at a place with
     several 5G sectors (the drive, with `--keep`).
 
+80. **5G: n38 (516970) and n7 (528030) in the list** (2026-12-23). The Securcube comparison (decision 76) saw both
+    carriers in 9 and 6 measurements and CellCensus found 0 of them, because they were not in
+    `vol/helpers/earfcns/nr_portugal.txt` (2584.85 and 2640.15 MHz, 2.6 GHz; both on the synchronisation raster for
+    below 3 GHz: 1.2 MHz x 2154 + 50 kHz and 1.2 MHz x 2200 + 150 kHz). Changes in `nr_scan.py`: the band table got
+    n38 (2570-2620 MHz) and, **before n41**, n7 (the table is first-match-wins and both lie inside n41's 2496-2690, so
+    they would have been called n41); `nr_ssb_scan` gets `-d tdd` on TDD bands (n38/n40/n41/n77/n78), because it only
+    assumes TDD above 3 GHz (for the 15 kHz SSB pattern of srsRAN this makes no difference to the candidate positions,
+    it is set for correctness). Each takes its own capture (55 MHz apart), gain 40, 15 kHz SCS; +2 captures per run
+    (about +4-8 s). No RSRP offset for n38/n7 yet (uncalibrated, like n1). Cloud-checked: band and gain of both
+    ARFCNs, the capture plan (`--dry-run`), the list parser. Not run on air: first check
+    `python3 scripts/nr_scan.py --arfcns 516970,528030 --sib1` (need the 2.6 GHz antenna range of the Cisco ones: if the SSB is
+    at the noise floor at home that does not prove much, the drive does).
+    **On air (VM, home, same day)**: both ARFCN run without errors (17 s for the two with `--si`, the capture plan
+    and `-d tdd` on n38 as intended) but there is no cell on either at this place (offline on fresh captures,
+    thresholds 0.2 and 0.1: nothing), so the band saved in the database (n38 / n7, not n41) was only checked in code.
+    Whole list (14 ARFCN): 32 s (27-30 s before), same cells on the other carriers; the first further cell of the
+    new per-N_id_2 search showed up (one carrier, MIB only, no SIB1, not counted). `nr_ssb_scan -v` says nothing about the
+    best PSS peak of a failed search (level/SNR): a diagnostic line would help the next time.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).

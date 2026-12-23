@@ -43,7 +43,9 @@ NR_SCAN = os.environ.get("NR_SSB_SCAN", "nr_ssb_scan")
 
 # downlink ranges (MHz) of the FR1 bands seen in Portugal, first match wins
 NR_BANDS = [("n28", 758, 803), ("n20", 791, 821), ("n8", 925, 960), ("n3", 1805, 1880), ("n1", 2110, 2170),
-            ("n40", 2300, 2400), ("n41", 2496, 2690), ("n7", 2620, 2690), ("n78", 3300, 3800), ("n77", 3300, 4200)]
+            ("n40", 2300, 2400), ("n38", 2570, 2620), ("n7", 2620, 2690), ("n41", 2496, 2690), ("n78", 3300, 3800),
+            ("n77", 3300, 4200)]  # first match wins: n38 and n7 sit inside n41 and must come before it
+TDD_BANDS = {"n38", "n40", "n41", "n77", "n78"}
 
 
 def nr_arfcn_to_hz(n):
@@ -278,6 +280,8 @@ def analyse(path, centre, arfcn, gain, skip, srate=RATE, fmt="sc16", sib1=False,
         cmd.append("-1")
     if multi:
         cmd.append("-m")
+    if band_of(nr_arfcn_to_hz(arfcn)) in TDD_BANDS:
+        cmd += ["-d", "tdd"]  # nr_ssb_scan assumes tdd only above 3 GHz; n38/n40/n41 are TDD below it
     if gain is not None:
         cmd += ["-g", str(gain), "-O", "%g" % (62.0 - offset_db)]  # rsrp_dbm = dBFS + 30 - gain - (62 - offset)
     r = subprocess.run(cmd, capture_output=True, text=True)
