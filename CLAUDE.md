@@ -401,5 +401,7 @@ cannot be tested end-to-end without it.
     **2026-12-23 (README 79)**: 5G further cells per carrier: measured at home (no 2nd cell on any carrier, weak signals, thresholds do not help),
     then `nr_ssb_scan -m` searches each remaining N_id_2 on its own with the 20 ms window fallback (max 6); cloud-tested on the synthetic mix only;
     image rebuild + on-air check at a place with several sectors needed. Same-PCI-mod-3 cells (subtract the first SSB) not done.
+    **2026-12-23 (README 80)**: NR 516970 (n38) and 528030 (n7) added to `nr_portugal.txt`; band table order fixed (n38/n7 before n41), `-d tdd` on TDD bands;
+    cloud-checked (plan, bands), not run on air. PRs #13 and #14 merged (RSRP calibration; 5G further cells per N_id_2).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

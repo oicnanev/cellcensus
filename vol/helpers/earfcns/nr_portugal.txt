@@ -20,3 +20,5 @@
 640704    n78     3610.56  # rare
 641376    n78     3620.64
 648480    n78     3727.20
+516970    n38     2584.85  # TDD, 2.6 GHz; the drive (README 76) saw it in 9 measurements, CellCensus had no entry. 1.2 MHz*2154 + 50 kHz
+528030    n7      2640.15  # FDD DL, 2.6 GHz; seen in 6 measurements. 1.2 MHz*2200 + 150 kHz
