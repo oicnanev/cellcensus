@@ -2122,6 +2122,26 @@ Changes in this fork, newest last, with the reason for each.
     evening: 3 cells in 116 s, weaker than earlier (5G uses RX1 only, LTE both RX1 and RX2: a loose RX1 antenna after reconnecting the bladeRF would
     show up like this; to be checked).
 
+76. Comparison with the Securcube BTS Tracker (2026-12-23): one ~190 km drive (5 h) with both systems running
+    (Securcube: 25 698 rows; CellCensus: 159 scans, 2 375 readings, full 4G+2G+5G cycle ~3.3 min). Cells were paired by
+    identity (LTE operator+ECI, NR operator+NCI, GSM operator+LAC+CI) and readings of the same cell within 60 s
+    (median distance between the two positions 140 m, RSRP correlation ~0.55). Only aggregates are kept here;
+    the raw data and the analysis notes stay out of the repository.
+    - **Coverage**, per scan window: carriers (operator x channel) seen by the Securcube that CellCensus also found:
+      LTE 87 %, NR 71 % (91 % when strong), GSM 66 %. Single cells: LTE 39 %, GSM 55 %, NR 26 %. Main cause: CellCensus
+      returns one cell per carrier (Securcube sees 2.0 per LTE carrier and 2.6 per NR carrier in the same window),
+      plus the slower cycle. NR carriers 516970 and 528030 (2600 MHz) were seen by the Securcube in 15 scans and are not
+      in the known list. LTE carriers that often give nothing: 6400 and 3625 (~35 %), 300 (~29 %).
+    - **Identity**: TAC equal in 533 of 533 common LTE readings; CGI present in 98 % of LTE and 81 % of NR readings
+      (GSM cell id 75 %). CellCensus also decoded 140 LTE and 76 NR cells the Securcube did not list.
+    - **RSRP** (CellCensus minus Securcube, median): LTE +26 (B8, 5 MHz) to +40 dB (B3); by channel width 5 / 10 / 20 MHz
+      = +26 / +32 / +39 dB (about 6-7 dB per doubling, so probably the missing FFT-size normalisation); the LTE
+      value includes the noise floor (regression slope 0.2-0.4). NR: n28 +13, n1 0, n78 -8 dB. GSM -21 (900) and
+      -29 dB (1800), a different quantity (carrier RSSI). These offsets are systematic but come from one drive.
+    - **Next**: several cells per carrier (LTE and NR), RSRP calibration (FFT normalisation, noise subtraction,
+      offsets per band and width, NR via `rsrp_offsets_nr.json`), add NR 516970/528030, look at LTE 6400/3625/300 and GSM
+      detection, then a second drive to validate the calibration.
+
 ### Known limitations
 
 - 20 MHz cells on a HackRF are saved as detection-only readings (no SIBs).
