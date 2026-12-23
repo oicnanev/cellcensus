@@ -12,7 +12,7 @@ Back to the [README](../README.md).
 | Topic | Decisions |
 |---|---|
 | Receive-only srsue, HackRF, clock (ppm), sweep, PSS/SSS | 1-12, 14, 22, 23, 26, 28 |
-| Readings database, location, web app | 13, 15-21, 24, 25, 27, 29-33, 37, 41, 65, 66, 84-89 |
+| Readings database, location, web app | 13, 15-21, 24, 25, 27, 29-33, 37, 41, 65, 66, 84-90 |
 | bladeRF 2.0 (srsue, VM, USB, persistent decoder) | 34-36, 38-40, 43-47, 57-59, 61 |
 | `lte_sib_decoder`, wide captures, co-channel, two antennas | 48-50, 54-56, 62, 70-73 |
 | 2G (GSM) | 51-53 |
@@ -27,6 +27,7 @@ Back to the [README](../README.md).
 | 42 (sweep only with a HackRF) | 49 (sweep with the bladeRF from wide captures) |
 | 46 (15.36 MSPS on arm64) | 47 (buffer size fix; 30.72 MSPS again) |
 | 48 (decoder, srsue as fallback) | 49, 50, 54, 55 (extensions); srsue only with `-U` |
+| 31 (screenshot with headless Firefox, one picture) | 90 (five pictures with Playwright; the demo data and the rule are unchanged) |
 | 66 ("SIB4/SIB5 neighbours are not followed yet") | 67 (SIB4 neighbour rounds), 68 (LTE EARFCNs from the NR SIB5) |
 | 76 (carriers that "fail": 6400, 3625, 300; coverage numbers) | 81 (shared-network artefact; recomputed figures) |
 | 78 (noise subtraction left for later) | 82 (tried, wrong on air; default is raw) |
@@ -1595,3 +1596,16 @@ Back to the [README](../README.md).
     `app.js`), Tracks "Show on map" filters the table and map by the track's scans (`trackFilter`), and the settings bar toggle and driving mode
     (HUD over the map; the drive line reuses `/api/tracks`). No chart library: bars are CSS. Checked in headless Chromium on the demo/synthetic
     databases (tabs, track filter chip, best-cells groups, KPI cards, bar toggle, drive mode and Esc); not yet used on a real drive.
+
+90. **Documentation pictures of the new views, from a richer demo database** (2026-12-23). The picture in the README was from
+    before the map layers, tabs and driving mode. `make_demo_db.py` now builds a made-up drive (about 4.6 km along the Lisbon
+    riverfront, four scans, readings spread along the route with a smooth signal variation plus noise, so the RSRP colours and the
+    heat map have something to show), 4G with SIB3 priorities and now and then a missing SIB5, 5G with a SIB2 priority, 2G, and an
+    earlier walk as the second track; the times are relative to the moment it is built (the driving-mode panel shows a track that
+    has just ended, and the 1 h / 1 d buttons work). Still only the test network 001-01 and made-up identities. A second argument
+    writes a tracks file with a starred description; `server.py --tracks` serves it. `vol/webapp/demo/screenshots.js` (Playwright)
+    takes `doc/webapp.png`, `webapp-tracks.png`, `webapp-best.png`, `webapp-summary.png` and `webapp-drive.png`; the GPS badge and
+    the "running" state of the last picture are staged from the page, because a demo server has no GPS and runs no scan (said in
+    the script and in `doc/webapp.md`). The README keeps one picture, the gallery is in `doc/webapp.md`, with a short "On a trip"
+    guide. The Summary bars say "unknown" for readings without a PLMN (a PSS-only detection), instead of "?"; the description box
+    of the Tracks view is wider.

@@ -230,7 +230,7 @@ dialog pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow: 
 .vtable { width: 100%; border-collapse: collapse; font-size: 13px; }
 .vtable th { text-align: left; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); padding: 4px 8px 4px 0; }
 .vtable td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.vtable input.desc { width: 14em; max-width: 100%; border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; padding: 2px 4px; border-radius: 4px; }
+.vtable input.desc { width: 20em; max-width: 100%; border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; padding: 2px 4px; border-radius: 4px; }
 .vtable input.desc:hover, .vtable input.desc:focus { border-color: var(--border); background: var(--bg); }
 .star { background: none; border: 0; font-size: 18px; cursor: pointer; color: var(--muted); padding: 0 4px; }
 .star.on { color: #eab308; }

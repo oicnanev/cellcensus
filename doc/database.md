@@ -14,7 +14,8 @@ runs.
 
 Table `scans`: `id`, `started`, `finished`, `band`, `ppm`, `args`.
 Learned EARFCNs are kept apart, in `vol/output/earfcns_learned.json` (see
-[Known EARFCNs](webapp.md#known-earfcns)).
+[Known EARFCNs](webapp.md#known-earfcns)), and so are the descriptions and favourites of tracks, in
+`vol/output/tracks_meta.json` (keyed by the start of the track's first scan; no positions in it).
 
 Table `readings`:
 

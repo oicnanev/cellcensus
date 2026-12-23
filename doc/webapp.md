@@ -6,7 +6,35 @@ A local web page to run scans and watch them live:
 docker compose build              # once
 docker compose up webapp          # Ctrl+C to stop
 ```
-Open <http://localhost:8080>. It shows:
+Open <http://localhost:8080>. The [screenshots](#screenshots) below show the main views; the list that follows
+describes everything on the page.
+
+## Screenshots
+
+All pictures use fictitious data (test network 001-01, a made-up drive along the Lisbon riverfront), see
+[Screenshots](#screenshots-for-the-docs).
+
+**Map and table**: the route coloured by RSRP, one marker per place, the readings below:
+
+![Map and table](webapp.png)
+
+**Tracks**: every drive, with a star and a description:
+
+![Tracks](webapp-tracks.png)
+
+**Best cells**: click a place, get the strongest cells around it per operator and technology:
+
+![Best cells](webapp-best.png)
+
+**Summary**: totals, cells per operator and technology, readings per day, last scans:
+
+![Summary](webapp-summary.png)
+
+**Driving mode**: only the map and the numbers of the run in progress:
+
+![Driving mode](webapp-drive.png)
+
+## What the page shows
 
 - **Scan form**: mode (sweep, cell_search, EARFCN list), band, device, gain,
   clock ppm (`auto` or a number), timeouts, SIB5 neighbours; **Run** / **Stop**.
@@ -87,6 +115,18 @@ keeps it (e.g. `http://localhost:8080/?view=38.708,-9.137,17`), and
   their SI messages. Click a column header to sort by it, click again to
   reverse (▲/▼); empty values always go last and the choice is remembered; filter by scan; click a row
   for every field and the full MIB/SIB contents.
+
+## On a trip
+
+1. Before leaving: pick the SDR, the band preset (for example *Portugal (known EARFCNs, fast)*), tick **Also 2G** /
+   **Also 5G** if wanted and **Repeat until Stop**; check that the header badge says green **GPS ±N m**
+   (amber means the position is the browser's or a manual one, not GPS).
+2. **Run**, then press **Drive** (key `D`). The settings bar, tabs and table disappear, the map follows you and the panel
+   over it shows the state, the stopwatch, the GPS badge and the cells found in this run per technology.
+   Pressing **☰** (key `B`) instead only hides the settings bar and keeps the table.
+3. **Stop** in the panel (it asks to confirm) ends the run; `Esc` leaves the driving mode and goes back to the page as it was.
+4. At the end: **Tracks** shows the drive (distance, speed, cells; star it, name it), **Show on map** isolates it,
+   **Best cells** ranks what was around a place, **Summary** has the totals. **Export CSV** saves the readings.
 
 Only one scan runs at a time (the SDR can't be shared). The server is
 `vol/webapp/server.py`, Python standard library only; live updates use
@@ -176,6 +216,21 @@ While gpsd has a fix, the browser and map buttons are disabled. The source
 (`gpsd`, `browser` or `manual`) and accuracy are saved with every reading.
 Scans run from the command line use gpsd, or the last browser/map position if
 the web app is running.
+
+## Screenshots for the docs
+
+A screenshot of real use shows CGIs, PCIs, TACs and your position, so the pictures in `doc/` come from a database of made-up
+readings (decisions 31 and 90). To remake them (Node and Playwright needed on the machine that has a browser and network):
+
+```bash
+cd vol/webapp/demo
+python3 make_demo_db.py /tmp/demo.sqlite /tmp/demo_tracks.json
+python3 ../server.py --port 8081 --db /tmp/demo.sqlite --learned /tmp/demo_learned.json --tracks /tmp/demo_tracks.json &
+node screenshots.js http://127.0.0.1:8081 ../../../doc
+```
+The times of the demo database are relative to the moment it is built, so build it right before taking the pictures. The GPS
+badge and the "running" state of the driving-mode picture are set from the page (a demo server has no GPS and runs nothing).
+Never put pictures of real readings in the repository.
 
 ## Security and privacy
 
