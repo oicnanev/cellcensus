@@ -408,5 +408,8 @@ cannot be tested end-to-end without it.
     **2026-12-23 (README 82)**: 4G RSRP noise subtraction in `lte_sib_decoder` (`-k`, 1.25 x the chest noise estimate): exact on synthetic pilots
     (`worker/sib_decoder/chest_noise_check.cc`) but WRONG on air (the estimate counts channel variation as noise: half the readings lost their RSRP,
     strong cells -3 dB); default is now `-k 0` (raw). NR needs none. Idea if wanted: noise from the OFDM guard bins.
+    **Decided 2026-12-23 (user)**: no "keep captures" field in the web app (disk: 5G ~0.5 GB per cycle with `--sib1`, >2 GB with `--si`; and risk of leaving it on while driving).
+    The 5G further-cell test (README 79) and the 5G/2G capture experiments are done at the user's workplace, by hand: `nr_scan.py --sib1 --keep DIR` (2G: `LTE_GSM_KEEP=DIR`).
+    One reading per PLMN stays rejected (README 81). Nothing is pending for the drive except the offsets validation.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
