@@ -2274,9 +2274,13 @@ Changes in this fork, newest last, with the reason for each.
     median of 28 ARFCNs and the Securcube 12 in the same window, so the gap looks like time/position mismatch (a car at
     90 km/h moves 375 m in 15 s), not a clear decoder fault: confirm with kept captures on the next drive. So there is **no LTE sync or capture-window problem to investigate**; what is left is the cell
     level (68 %: the Securcube sees about two cells per carrier, CellCensus now up to 3, decision 77). The report in `notes/` (not
-    in git) was regenerated with the corrected figures. *Open idea, not done*: one reading per PLMN of a shared
-    cell (as the Securcube lists them) would make the two exports comparable row by row; today the other PLMNs are
-    only in the `plmns` column.
+    in git) was regenerated with the corrected figures. *Decided (user, 2026-12-23): no reading per PLMN.* A shared cell stays one reading and the
+    operators are shown in the existing PLMNs column (web app table, the Details panel and `plmns` in the database; the CGI
+    column carries the first PLMN). Checked in the Securcube data: a cell announced under 268-01 and 268-03 has the same ECI, TAC,
+    PCI and EARFCN under both (1672 of 1672 simultaneous pairs; 134 of 1033 LTE identities appear under both PLMNs, 197 only
+    under 01, 171 only under 03; no NR cell under both), which is what one SIB1 with one cell identity and one TAC and a list of PLMNs gives. GSM has
+    no such duplicates (one PLMN per BCCH). To compare with a Securcube export row by row, collapse its rows by
+    (cell identity, time) first.
 
 ### Known limitations
 
