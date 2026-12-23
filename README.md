@@ -2211,6 +2211,10 @@ Changes in this fork, newest last, with the reason for each.
       `nr_scan.decoder_rate_ok()` and `gsm_scan.py` read the LAST field as the rate, so `nr_scan.py` refused to run ("does not
       run at 30.72 MSPS") after an LTE scan with `-P`. Both now take the value of the `-r` option wherever it sits
       (`gsm_scan.parse_decoder_rate`).
+    - **Second on-air test (after the fix)**: LTE with `-P`, then `nr_scan.py` (exit 0, 41 s) and `gsm_scan.py` (exit 0, 12 s, 27
+      cells) both use the open decoder; 0 radio errors; 9 LTE readings all `rsrp_cal` = 1. The n78 offset is still NOT
+      validated: the only n78 cell seen read -129 dBm at SNR -22 dB (it was -110..-121 raw before), too weak for the
+      RSRP to mean much. Validate it on a strong n78 cell.
     - **Next**: a second drive to validate the offsets on data they were not fitted on (and fill B7, n78 and n1),
       then noise subtraction. Cloud tests: the correction on fake decoder logs (B20 50 PRB -30 -> -61.7;
       B3 100 PRB -20 -> -53.3; srsue untouched), the column migration of an older database.
