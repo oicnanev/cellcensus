@@ -1565,3 +1565,9 @@ Back to the [README](../README.md).
     readings without a position. Nothing is stored differently: restart the service after pulling, no rebuild. Checked in headless
     Chromium on the fictitious demo database (rows, search, tabs); the missing-SIB badge itself only with a unit check of the
     helper, since the demo SIB1 has no scheduling list.
+
+87. **Web app: draggable bar between map and table** (2026-12-23). The two shared the height 50/50, so reading many rows meant
+    a small table and following a drive meant a small map. A bar between them (pointer drag, double-click to reset, arrow keys when
+    focused) sets the map height (120 px minimum for each part); it is saved in the browser (`mapHeight`) and the map is
+    re-measured (`invalidateSize`) while moving. Hidden under 900 px, where the page scrolls. Page only. Checked in headless
+    Chromium: drag 458 -> 265 px, kept after reload, reset by double-click, +40 px with ArrowDown.

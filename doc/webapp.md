@@ -50,6 +50,8 @@ Open <http://localhost:8080>. It shows:
 Optional URL parameters: `?view=lat,lon,zoom` opens the map at that view and
 keeps it (e.g. `http://localhost:8080/?view=38.708,-9.137,17`), and
 `?theme=light|dark` overrides the theme for that page load without saving it.
+- **Resizable map**: drag the bar between the map and the table (double-click resets, ArrowUp/ArrowDown move it) to give
+  one of them more room; the height is remembered in the browser. Hidden on phone-width screens.
 - **Map**: your current position (with its accuracy; the map follows it, the **◎** button at the top left of the map turns following off/on, and dragging or scrolling the map turns it off; with `?view=` it starts off) and one marker per place
   where readings were made, coloured by the best RSRP there; click it for the
   list of cells.

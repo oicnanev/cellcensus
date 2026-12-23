@@ -98,6 +98,47 @@ const readingsLayer = L.layerGroup().addTo(map);
 let hereMarker = null;
 let hereCircle = null;
 let centred = hasView;
+
+// ---------- map / table splitter ----------
+// drag the bar between them (or use the arrow keys) to give the map or the table more room; the height of the map is remembered
+const content = document.querySelector(".content");
+const splitter = $("#splitter");
+const MAP_MIN = 120, TABLE_MIN = 120;
+function setMapHeight(px, save) {
+  if (px == null) { content.style.removeProperty("--map-h"); }
+  else {
+    const max = content.clientHeight - TABLE_MIN - splitter.offsetHeight - 6;
+    px = Math.max(MAP_MIN, Math.min(px, max));
+    content.style.setProperty("--map-h", px + "px");
+  }
+  if (save) { try { px == null ? localStorage.removeItem("mapHeight") : localStorage.setItem("mapHeight", String(Math.round(px))); } catch (e) {} }
+  map.invalidateSize();
+}
+splitter.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  splitter.setPointerCapture(e.pointerId);
+  splitter.classList.add("drag");
+  const top = $("#map").getBoundingClientRect().top;
+  const move = (ev) => setMapHeight(ev.clientY - top, false);
+  const up = () => {
+    splitter.classList.remove("drag");
+    splitter.removeEventListener("pointermove", move);
+    splitter.removeEventListener("pointerup", up);
+    splitter.removeEventListener("pointercancel", up);
+    try { localStorage.setItem("mapHeight", String(Math.round($("#map").getBoundingClientRect().height))); } catch (e) {}
+  };
+  splitter.addEventListener("pointermove", move);
+  splitter.addEventListener("pointerup", up);
+  splitter.addEventListener("pointercancel", up);
+});
+splitter.addEventListener("dblclick", () => setMapHeight(null, true));
+splitter.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  setMapHeight($("#map").getBoundingClientRect().height + (e.key === "ArrowDown" ? 40 : -40), true);
+});
+window.addEventListener("resize", () => map.invalidateSize());
+{ const saved = Number((() => { try { return localStorage.getItem("mapHeight"); } catch (e) { return null; } })()); if (saved > 0) setMapHeight(saved, false); }
 // follow the current position (on by default, off while a ?view= is given); a drag or zoom by hand
 // turns it off, the "Follow" button on the map turns it on again and re-centres
 let follow = !hasView;
