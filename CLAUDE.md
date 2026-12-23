@@ -393,5 +393,6 @@ cannot be tested end-to-end without it.
     **2026-12-23 (README 77)**: LTE several cells per carrier (`lte_sib_decoder -N`, default 3; `sib-scan.sh -N`): extra cells from the
     first search's other PSS groups, each its own reading (`extra <earfcn> <log>` lines); syntax-checked only, image rebuild + on-air test
     needed (compare readings per EARFCN and time with `-N 1`). Next: the same for 5G, then RSRP calibration.
+    Tested on air 2026-12-23 (after the `--new-reading` fix): works, no errors, no extra time, but extra cells only reach the MIB here; measure at the drive.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

@@ -2173,6 +2173,15 @@ Changes in this fork, newest last, with the reason for each.
       compared), and reopening the bladeRF in the VM dropped it from the USB bus once (19:25-19:31); `sib-scan.sh` then
       went through every carrier with "Unable to open device", exited 0 and did not stop after 3 SDR errors. To be fixed
       separately (open item).
+    - **Second on-air test (e3a0e70, 3 runs of the same 10 carriers, `-N 3`)**: the merge bug is gone (extra cells are their own
+      rows, different PCI, no mixed SIBs; `cells.sqlite` still one row per EARFCN; first cell of each EARFCN unchanged);
+      0 radio/decoding errors; 64 s on average (59-68) against 75 s for the one valid `-N 1` run (so no measurable cost);
+      11 / 10 / 11 readings, 7.7 complete on average. Extra cells seen: 3 in 3 runs, all MIB only (PSR 2.7-3.6; no SIB1,
+      hence no RSRP: likely weak sectors under the interference of the strongest cell of the carrier). Candidates that
+      gave no MIB: 20 in 3 runs, PSR 2.0-5.2, no clean threshold (one real cell gave "no MIB" at 4.4 and 5.2 and a MIB
+      at 2.7; dropping PSR < 2.4 would remove 11 of 20). So: default kept at 3, the gain has to be measured where sectors
+      share a carrier at similar strength (the Securcube drive). Ideas if it stays MIB-only: 3 acquisitions per extra cell
+      (the first cell has 4), PSR threshold 2.4.
 
 ### Known limitations
 
