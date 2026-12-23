@@ -2253,6 +2253,12 @@ Changes in this fork, newest last, with the reason for each.
     ARFCNs, the capture plan (`--dry-run`), the list parser. Not run on air: first check
     `python3 scripts/nr_scan.py --arfcns 516970,528030 --sib1` (need the 2.6 GHz antenna range of the Cisco ones: if the SSB is
     at the noise floor at home that does not prove much, the drive does).
+    **On air (VM, home, same day)**: both ARFCN run without errors (17 s for the two with `--si`, the capture plan
+    and `-d tdd` on n38 as intended) but there is no cell on either at this place (offline on fresh captures,
+    thresholds 0.2 and 0.1: nothing), so the band saved in the database (n38 / n7, not n41) was only checked in code.
+    Whole list (14 ARFCN): 32 s (27-30 s before), same cells on the other carriers; the first further cell of the
+    new per-N_id_2 search showed up (one carrier, MIB only, no SIB1, not counted). `nr_ssb_scan -v` says nothing about the
+    best PSS peak of a failed search (level/SNR): a diagnostic line would help the next time.
 
 ### Known limitations
 
