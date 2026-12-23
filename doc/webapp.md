@@ -60,6 +60,11 @@ keeps it (e.g. `http://localhost:8080/?view=38.708,-9.137,17`), and
   period. **Missing SIBs**: when a cell's SIB1 schedules SIBs that were not decoded the SIBs column says `missing 3 5` in amber
   (`✓` when all were), and the reading's detail shows the same; MIB and SIBs are tabs with a **Copy** button. Readings without
   a position say *no position*.
+- **Map layers** (box at the top right of the map, remembered): *Places* (one marker per place, as before), *Route (by RSRP)*
+  (the places in time order joined by segments coloured by the best RSRP of the place they lead to; not joined where two places are
+  more than 2 min or 5 km apart) and *Heat map* (weight from the best RSRP per place, leaflet.heat from cdnjs). The **Legend**
+  (bottom left, collapsible) gives the RSRP colours and the technology rings. The map shows what the table shows: the Scan,
+  Technology, Search and period filters apply to it too, so filter to 5G only (or one drive with the period buttons) to see just that.
 - **Readings table**: time, band, downlink frequency, bandwidth, EARFCN, PCI,
   CGI, PLMNs, TAC, eNB ID, cell ID, RSRP, decoded SIBs (or *detected only*) and
   location, updated live. GSM cells share the columns: ARFCN, BSIC, LAC and

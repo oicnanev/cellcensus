@@ -204,3 +204,11 @@ dialog pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow: 
 .tab-extra { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .tab-copy { padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .tab-pane { background: var(--bg); padding: 8px; border-radius: 6px; overflow: auto; font-size: 11px; max-height: 50vh; }
+
+/* map layers and legend */
+.map-box { background: var(--card, #fff); color: var(--text, #111); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+.layer-box label { display: block; white-space: nowrap; cursor: pointer; }
+.legend summary { cursor: pointer; font-weight: 600; }
+.legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: middle; }
+.legend i.ring { width: 10px; height: 10px; border-radius: 50%; border: 3px solid; background: transparent; }
+.legend .legend-sep { margin-top: 5px; max-width: 200px; color: var(--muted, #666); font-size: 11px; }

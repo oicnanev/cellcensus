@@ -1571,3 +1571,13 @@ Back to the [README](../README.md).
     focused) sets the map height (120 px minimum for each part); it is saved in the browser (`mapHeight`) and the map is
     re-measured (`invalidateSize`) while moving. Hidden under 900 px, where the page scrolls. Page only. Checked in headless
     Chromium: drag 458 -> 265 px, kept after reload, reset by double-click, +40 px with ArrowDown.
+
+88. **Web app map: route by RSRP, heat map, legend** (2026-12-23). From the Securcube console's Tracks and Heatmap pages: a
+    drive is easier to judge as a line than as a scatter of places. `drawRoute()` joins the places (one per ~1 m position) in
+    time order with segments coloured by the best RSRP of the place they lead to, skipping gaps (> 2 min between places, or
+    > 5 km, which is a stretch without readings or without a position); the heat map (`leaflet.heat` 0.2.0 from cdnjs, like Leaflet;
+    the checkbox is disabled if it did not load) weights each place from -120 dBm (cold) to -60 dBm (hot); a layer box toggles Places / Route /
+    Heat (saved as `mapLayers`) and a legend explains the colours. No separate map filter: the map already follows the table's
+    filters, which is what lets one pick a technology or a period. Map tiles stay OpenStreetMap (no Mapbox account). Checked in
+    headless Chromium on a synthetic moving track (route segments, heat canvas, search filter reduces the segments, layer choice kept
+    after reload); colours and the look on a real drive not yet seen.

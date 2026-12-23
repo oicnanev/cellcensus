@@ -94,7 +94,49 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map);
-const readingsLayer = L.layerGroup().addTo(map);
+const readingsLayer = L.layerGroup();
+const routeLayer = L.layerGroup();
+let heatLayer = null; // leaflet.heat (cdnjs), absent when it could not be loaded
+const layerOn = (() => { try { return JSON.parse(localStorage.getItem("mapLayers")) || {}; } catch (e) { return {}; } })();
+if (layerOn.markers === undefined) layerOn.markers = true;
+if (layerOn.route === undefined) layerOn.route = true;
+if (layerOn.heat === undefined) layerOn.heat = false;
+function applyLayers() {
+  for (const [on, layer] of [[layerOn.markers, readingsLayer], [layerOn.route, routeLayer], [layerOn.heat && heatLayer, heatLayer]]) {
+    if (!layer) continue;
+    if (on && !map.hasLayer(layer)) layer.addTo(map);
+    if (!on && map.hasLayer(layer)) map.removeLayer(layer);
+  }
+  try { localStorage.setItem("mapLayers", JSON.stringify(layerOn)); } catch (e) {}
+}
+const LayersControl = L.Control.extend({
+  options: { position: "topright" },
+  onAdd() {
+    const d = L.DomUtil.create("div", "map-box layer-box");
+    d.innerHTML = [["markers", "Places"], ["route", "Route (by RSRP)"], ["heat", "Heat map"]].map(([k, t]) =>
+      `<label><input type="checkbox" data-k="${k}"${layerOn[k] ? " checked" : ""}${k === "heat" && !window.L.heatLayer ? " disabled title='leaflet.heat not loaded'" : ""}> ${t}</label>`).join("");
+    L.DomEvent.disableClickPropagation(d);
+    d.onchange = (e) => { layerOn[e.target.dataset.k] = e.target.checked; applyLayers(); };
+    return d;
+  },
+});
+new LayersControl().addTo(map);
+const LegendControl = L.Control.extend({
+  options: { position: "bottomleft" },
+  onAdd() {
+    const d = L.DomUtil.create("details", "map-box legend");
+    const sw = (c, t) => `<div><i style="background:${c}"></i>${t}</div>`;
+    d.innerHTML = `<summary>Legend</summary>` +
+      sw(rsrpColor(-70), "RSRP ≥ -80 dBm") + sw(rsrpColor(-85), "-90 … -80") + sw(rsrpColor(-95), "-100 … -90") +
+      sw(rsrpColor(-105), "-110 … -100") + sw(rsrpColor(-120), "< -110") + sw(rsrpColor(null), "no RSRP") +
+      `<div class="legend-sep">Ring = technology of the strongest cell</div>` +
+      Object.entries(TECH_COLOR).map(([t, c]) => `<div><i class="ring" style="border-color:${c}"></i>${t}</div>`).join("") +
+      `<div class="legend-sep">Route: colour of the next place; broken where readings are more than 2 min apart.<br>` +
+      `The map shows what the table shows (scan, technology, search and period filters).</div>`;
+    L.DomEvent.disableClickPropagation(d);
+    return d;
+  },
+});
 let hereMarker = null;
 let hereCircle = null;
 let centred = hasView;
@@ -188,6 +230,9 @@ const techOf = (r) => (isGsm(r) ? "2G" : isNr(r) ? "5G" : "4G");
 const TECH_RANK = { "5G": 0, "4G": 1, "2G": 2 };
 const techHtml = (r) => `<span class="tech tech-${techOf(r)}" title="${isNr(r) ? "NR" : isGsm(r) ? "GSM" : "LTE"}">${techOf(r)}</span>`;
 const TECH_COLOR = { "5G": "#7c3aed", "4G": "#2563eb", "2G": "#b45309" };
+new LegendControl().addTo(map);
+if (window.L.heatLayer) heatLayer = L.heatLayer([], { radius: 18, blur: 16, maxZoom: 17, max: 0.6, minOpacity: 0.35 });
+applyLayers();
 // what stands in for a missing CGI. GSM "BSIC only": the SCH decoded (it only
 // exists in GSM, so not 3G) but no system information did: weak or interfered
 const missingCgi = (r, lteDefault = "") => isGsm(r)
@@ -225,6 +270,27 @@ const missingHtml = (r) => (r.missing_sibs && r.missing_sibs.length
   ? ` <span class="miss" title="announced in SIB1, not decoded">missing ${esc(r.missing_sibs.join(" "))}</span>`
   : r.missing_sibs ? ' <span class="complete" title="every SIB announced in SIB1 was decoded">✓</span>' : "");
 
+// route: the places in time order joined by segments coloured by the best RSRP of the place they lead to; no segment
+// where two places are more than 2 min or 5 km apart (a gap in the drive, or readings without a position in between).
+// Heat map: weight from the best RSRP of each place (-120 dBm cold, -60 dBm hot).
+const ROUTE_GAP_S = 120, ROUTE_JUMP_M = 5000;
+function drawRoute(places) {
+  routeLayer.clearLayers();
+  const pts = [...places.values()].map((list) => ({
+    ll: [list[0].lat, list[0].lon],
+    t: Math.min(...list.map((r) => Date.parse(r.time))),
+    best: Math.max(...list.map((r) => r.rsrp ?? -200)),
+  })).sort((a, b) => a.t - b.t);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if ((b.t - a.t) / 1000 > ROUTE_GAP_S || metres({ lat: a.ll[0], lon: a.ll[1] }, { lat: b.ll[0], lon: b.ll[1] }) > ROUTE_JUMP_M) continue;
+    L.polyline([a.ll, b.ll], { color: rsrpColor(b.best > -200 ? b.best : null), weight: 5, opacity: 0.85, interactive: false }).addTo(routeLayer);
+  }
+  if (heatLayer) {
+    heatLayer.setLatLngs(pts.map((p) => [p.ll[0], p.ll[1], p.best > -200 ? Math.max(0.05, Math.min(1, (p.best + 120) / 60)) : 0.1]));
+  }
+}
+
 function drawReadings() {
   readingsLayer.clearLayers();
   // one marker per place (≈1 m), listing every cell read there
@@ -235,6 +301,7 @@ function drawReadings() {
     if (!places.has(key)) places.set(key, []);
     places.get(key).push(r);
   }
+  drawRoute(places);
   for (const list of places.values()) {
     const best = Math.max(...list.map((r) => r.rsrp ?? -200));
     const m = L.circleMarker([list[0].lat, list[0].lon], {
