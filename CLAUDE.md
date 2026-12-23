@@ -398,5 +398,8 @@ cannot be tested end-to-end without it.
     offset (`vol/helpers/rsrp_offsets_lte.json`), 5G offsets filled in (`rsrp_offsets_nr.json`: n28 -9, n78 +15), column `rsrp_cal`; measured
     on ONE drive against the Securcube (strong cells only), B7/n78 rest on 10/9 readings; cloud-tested on fake logs, not run on air. Next: second
     drive to validate, noise subtraction (weak cells still read high), 2G not touched.
+    **2026-12-23 (README 79)**: 5G further cells per carrier: measured at home (no 2nd cell on any carrier, weak signals, thresholds do not help),
+    then `nr_ssb_scan -m` searches each remaining N_id_2 on its own with the 20 ms window fallback (max 6); cloud-tested on the synthetic mix only;
+    image rebuild + on-air check at a place with several sectors needed. Same-PCI-mod-3 cells (subtract the first SSB) not done.
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.

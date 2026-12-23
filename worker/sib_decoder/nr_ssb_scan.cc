@@ -239,26 +239,33 @@ int main(int argc, char** argv)
     return 1;
   }
 
-  srsran_ssb_search_res_t res = {};
-  int                     ret = srsran_ssb_search(&ssb, samples.data(), (uint32_t)samples.size(), &res);
   // The search keeps only the strongest PSS peak of the whole capture. A weak cell (SNR 0-3 dB, seen on
   // air) can lose to a noise or traffic peak, so when nothing decodes try every 20 ms window (the SSB
-  // period) on its own, stepping 10 ms.
-  if (ret >= SRSRAN_SUCCESS && !res.pbch_msg.crc) {
-    const size_t win  = (size_t)(0.020 * a.srate);
-    const size_t step = (size_t)(0.010 * a.srate);
-    for (size_t off = 0; off + (size_t)(0.010 * a.srate) <= samples.size() && !res.pbch_msg.crc; off += step) {
-      const size_t n = std::min(win, samples.size() - off);
-      if (off == 0 && n == samples.size()) {
-        break; // the capture is a single window: already tried
-      }
-      srsran_ssb_search_res_t r2 = {};
-      if (srsran_ssb_search(&ssb, samples.data() + off, (uint32_t)n, &r2) >= SRSRAN_SUCCESS && r2.pbch_msg.crc) {
-        res = r2;
-        res.t_offset += (uint32_t)off;
+  // period) on its own, stepping 10 ms. Used for the strongest cell and for the further ones.
+  auto search_all = [&](srsran_ssb_search_res_t& out, int max_windows) -> int {
+    out     = {};
+    int ret = srsran_ssb_search(&ssb, samples.data(), (uint32_t)samples.size(), &out);
+    if (ret >= SRSRAN_SUCCESS && !out.pbch_msg.crc) {
+      const size_t win  = (size_t)(0.020 * a.srate);
+      const size_t step = (size_t)(0.010 * a.srate);
+      int tried = 0;
+      for (size_t off = 0; off + (size_t)(0.010 * a.srate) <= samples.size() && !out.pbch_msg.crc && tried < max_windows;
+           off += step, tried++) {
+        const size_t n = std::min(win, samples.size() - off);
+        if (off == 0 && n == samples.size()) {
+          break; // the capture is a single window: already tried
+        }
+        srsran_ssb_search_res_t r2 = {};
+        if (srsran_ssb_search(&ssb, samples.data() + off, (uint32_t)n, &r2) >= SRSRAN_SUCCESS && r2.pbch_msg.crc) {
+          out = r2;
+          out.t_offset += (uint32_t)off;
+        }
       }
     }
-  }
+    return ret;
+  };
+  srsran_ssb_search_res_t res = {};
+  int                     ret = search_all(res, 1 << 30);
   char                    head[160];
   int                     hn = snprintf(head, sizeof(head), "\"rat\":\"NR\",\"ssb_mhz\":%.3f", a.ssb_freq / 1e6);
   if (a.nr_arfcn >= 0) {
@@ -282,22 +289,27 @@ int main(int argc, char** argv)
     return 2;
   }
 
-  // a second cell on the carrier: search again without the N_id_2 of the first one (cells of one site usually
-  // differ in PCI mod 3), decode its MIB; each is reported like the first, in "others"
+  // further cells on the carrier (cells of one site usually differ in PCI mod 3): one search per remaining N_id_2 on
+  // its own, each with the 20 ms window fallback, so that a failing peak of one N_id_2 cannot hide the other
+  // (at most 6 windows each: a long capture would cost seconds per carrier; the SSB repeats every 20 ms)
+  // (the search keeps a single best peak over the allowed N_id_2 and reports nothing when its PBCH fails the CRC);
+  // each is reported like the first, in "others"
   std::vector<std::pair<srsran_ssb_search_res_t, srsran_mib_nr_t> > others;
   if (a.multi) {
-    ssb.nid2_exclude = 1U << (res.N_id % 3);
-    for (int k = 0; k < 2; k++) {
+    for (uint32_t n2 = 0; n2 < 3; n2++) {
+      if (n2 == res.N_id % 3) {
+        continue;
+      }
+      ssb.nid2_exclude = 7U & ~(1U << n2);
       srsran_ssb_search_res_t r2 = {};
-      if (srsran_ssb_search(&ssb, samples.data(), (uint32_t)samples.size(), &r2) < SRSRAN_SUCCESS || !r2.pbch_msg.crc) {
-        break;
+      if (search_all(r2, 6) < SRSRAN_SUCCESS || !r2.pbch_msg.crc) {
+        continue;
       }
       srsran_mib_nr_t mib2 = {};
       if (srsran_pbch_msg_nr_mib_unpack(&r2.pbch_msg, &mib2) < SRSRAN_SUCCESS) {
-        break;
+        continue;
       }
       others.push_back(std::make_pair(r2, mib2));
-      ssb.nid2_exclude |= 1U << (r2.N_id % 3);
     }
     ssb.nid2_exclude = 0;
   }
