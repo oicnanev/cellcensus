@@ -2235,6 +2235,11 @@ Changes in this fork, newest last, with the reason for each.
     stay invisible (the next step would be to subtract the first cell's SSB). Image rebuild needed; on-air check:
     `nr_scan.py --sib1` on the list at a place with several 5G sectors, compare cells per carrier with the previous
     image. Only cells with SIB1 count as success (the user's choice).
+    **On air (VM, home, same day, after the rebuild)**: 0 further cells (as before), 1.0 cells per carrier, 0 errors, 2 full
+    lists `--sib1` in 30 s and 27 s (27 s and 75 s before: no slowdown), SIB1 on 2 and 3 of the 3 and 4 cells (3 and 2 before:
+    it varies per run). The captures of the first measurement were lost (the image rebuild recreated the container), so there is
+    no A/B on the same captures. The new search is therefore only shown to be harmless; it has to be tried at a place with
+    several 5G sectors (the drive, with `--keep`).
 
 ### Known limitations
 
