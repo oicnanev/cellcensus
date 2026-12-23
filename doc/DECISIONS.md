@@ -1581,3 +1581,17 @@ Back to the [README](../README.md).
     filters, which is what lets one pick a technology or a period. Map tiles stay OpenStreetMap (no Mapbox account). Checked in
     headless Chromium on a synthetic moving track (route segments, heat canvas, search filter reduces the segments, layer choice kept
     after reload); colours and the look on a real drive not yet seen.
+
+89. **Web app: Tracks, Best cells, Summary, hideable settings bar and driving mode** (2026-12-23). Phase C of the ideas taken from the
+    Securcube console, plus the user's wish to see only the map once a run is going. New `vol/webapp/analysis.py` (pure functions on
+    the readings database, tried on a synthetic moving-track database; `/api/tracks`, `/api/summary`, `/api/best-cells?lat&lon&radius&top&since`,
+    `POST /api/tracks/meta`): a **track** = scans with at most 10 min between one's end and the next's start (so a "Repeat until Stop" drive
+    is one), distance and speeds from one position per place and time, ignoring steps over 2 min or 5 km (jumps, gaps) and speeds from steps
+    under 5 s (position jitter) or over 250 km/h; description and favourite per track in `vol/output/tracks_meta.json` keyed by the first
+    scan's start (not in the database: Clear DB leaves it, and it holds no positions). Best cells: bounding box then haversine, best RSRP per cell
+    (CGI, else carrier + PCI), grouped by first PLMN and technology; the priority is `cellReselectionPriority` inside
+    `cellReselectionServingFreqInfo` of SIB3 (LTE) or SIB2 (NR), found by key name in the stored JSON (unit-tested on made-up JSON only,
+    not yet on a real SIB3/SIB2: if the column stays "-" on real cells, the key names differ). Page: tabs (`views.js`, loaded after
+    `app.js`), Tracks "Show on map" filters the table and map by the track's scans (`trackFilter`), and the settings bar toggle and driving mode
+    (HUD over the map; the drive line reuses `/api/tracks`). No chart library: bars are CSS. Checked in headless Chromium on the demo/synthetic
+    databases (tabs, track filter chip, best-cells groups, KPI cards, bar toggle, drive mode and Esc); not yet used on a real drive.

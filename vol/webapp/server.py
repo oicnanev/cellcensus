@@ -29,6 +29,8 @@ VOL = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(VOL, "scripts"))
 import location  # noqa: E402
 import readings_db  # noqa: E402
+sys.path.insert(0, HERE)
+import analysis  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 SIB_SCAN = os.path.join(VOL, "sib-scan.sh")
@@ -40,6 +42,7 @@ CELLS_DB = os.path.join(VOL, "output", "cells.sqlite")
 # EARFCNs learned from readings (read, or advertised in SIB5): kept apart from the
 # readings so that deleting them does not forget where carriers are
 LEARNED = os.path.join(VOL, "output", "earfcns_learned.json")
+TRACKS_META = os.path.join(VOL, "output", "tracks_meta.json")  # description and favourite of tracks (keyed by the first scan's start)
 BANDS_DB = os.path.join(VOL, "helpers", "lte_bands.sqlite3")
 DEVICES = {"soapy", "UHD", "bladeRF", ""}
 GPS_STALE_S = 30  # same as location.MAX_FIX_AGE_S: a phone over Wi-Fi has gaps
@@ -927,6 +930,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, earfcn_table())
         if path == "/api/scans":
             return self.reply(200, list_scans())
+        if path in ("/api/tracks", "/api/summary", "/api/best-cells"):
+            q = parse_qs(url.query)
+            try:
+                with db() as conn:
+                    if path == "/api/tracks":
+                        return self.reply(200, analysis.tracks(conn, TRACKS_META))
+                    if path == "/api/summary":
+                        return self.reply(200, analysis.summary(conn, TRACKS_META))
+                    lat, lon = float(q["lat"][0]), float(q["lon"][0])
+                    radius = min(max(float(q.get("radius", ["1000"])[0]), 10), 50000)
+                    top = min(max(int(q.get("top", ["10"])[0]), 1), 200)
+                    since = q.get("since", [None])[0]
+                    if since and analysis.parse_time(since) is None:
+                        raise ValueError("since")
+                    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                        raise ValueError("position")
+                    return self.reply(200, analysis.best_cells(conn, lat, lon, radius, since, top))
+            except (KeyError, ValueError, IndexError):
+                return self.reply(400, {"error": "lat, lon (and optional radius, top, since) required"})
         if path == "/api/export.csv":
             sid = parse_qs(url.query).get("scan_id", [None])[0]
             name, data = export_csv(int(sid) if sid and sid.isdigit() else None)
@@ -972,6 +994,17 @@ class Handler(BaseHTTPRequestHandler):
                 hub.repeat = bool(body.get("repeat"))
                 hub.set_status(repeat=hub.repeat)
                 return self.reply(200, {"repeat": hub.repeat})
+            if path == "/api/tracks/meta":
+                key = body.get("key")
+                if not isinstance(key, str) or not key or len(key) > 64:
+                    raise BadRequest("key required")
+                desc = body.get("description")
+                fav = body.get("favorite")
+                if desc is not None and not isinstance(desc, str):
+                    raise BadRequest("description must be text")
+                if fav is not None and not isinstance(fav, bool):
+                    raise BadRequest("favorite must be true or false")
+                return self.reply(200, analysis.save_meta(TRACKS_META, key, desc, fav))
             if path == "/api/clear":
                 if body.get("confirm") is not True:
                     raise BadRequest("confirm required")

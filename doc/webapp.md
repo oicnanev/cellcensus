@@ -55,6 +55,22 @@ keeps it (e.g. `http://localhost:8080/?view=38.708,-9.137,17`), and
 - **Map**: your current position (with its accuracy; the map follows it, the **◎** button at the top left of the map turns following off/on, and dragging or scrolling the map turns it off; with `?view=` it starts off) and one marker per place
   where readings were made, coloured by the best RSRP there; click it for the
   list of cells.
+- **Views** (tabs above the map): *Map and table* (the default), **Tracks**, **Best cells** and **Summary**.
+  - **Tracks**: a track is consecutive scans with less than 10 min between them (so a "Repeat until Stop" drive is one track).
+    Per track: start, duration, distance and mean/max speed (from the positions of the readings; steps more than 2 min or 5 km apart
+    are left out), cells per technology, readings (and how many had no position). Star it and give it a description (kept in
+    `vol/output/tracks_meta.json`, git-ignored). **Show on map** keeps only that track's readings in the table and the map (a chip
+    above the table clears it) and zooms to its path.
+  - **Best cells**: click a place on the little map (or *My position*), choose radius, cells per group and period: the cells with a
+    reading inside the circle, grouped by operator and technology, ranked by their best RSRP, with the date, the distance, and the
+    cell reselection priority of their own frequency (SIB3 for LTE, SIB2 for NR; GSM has none). *Details* opens the reading.
+  - **Summary**: totals (readings, cells, carriers, scans, tracks, days), cells per operator and technology, readings per day and
+    the last 10 scans with their duration.
+- **Settings bar and driving mode**: **☰** (or the key `B`) hides or shows the Scan / Location bar, so the map and table get the
+  whole width. **Drive** (key `D`, `Esc` leaves) hides the bar, tabs and table, makes the map fill the window and follow the GPS, and
+  shows a panel over it: run state and stopwatch, the GPS badge, cells of this run per technology, the drive so far (distance,
+  duration, max speed, cells; from the Tracks data, refreshed every 20 s) and a **Stop** button (asks to confirm). Start the run
+  first, then press Drive.
 - **Search and period** above the table: the box filters by any part of the technology, band, EARFCN, PCI, CGI, PLMN, TAC,
   eNB/gNB or cell ID (several words must all match, e.g. `5g n78 268-03`); 1h / 1d / 1w / All keep only readings made in that
   period. **Missing SIBs**: when a cell's SIB1 schedules SIBs that were not decoded the SIBs column says `missing 3 5` in amber

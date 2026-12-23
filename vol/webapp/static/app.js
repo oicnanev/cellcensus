@@ -10,6 +10,7 @@ let gpsdActive = false;
 let picking = false;
 let geoWatch = null;
 let lastSentGeo = null;
+let trackFilter = null; // Set of scan ids chosen with "Show on map" in the Tracks view, or null
 let lastGeo = null; // last browser position, resent if the server lost it (restart)
 
 // ---------- theme ----------
@@ -504,6 +505,7 @@ function filteredReadings() {
   const tech = $("#tech-filter").value;
   let all = [...readings.values()];
   if (sid) all = all.filter((r) => String(r.scan_id) === sid);
+  if (trackFilter) all = all.filter((r) => trackFilter.has(r.scan_id));
   if (tech) all = all.filter((r) => techOf(r) === tech);
   const secs = PERIODS[period];
   if (secs) { const since = Date.now() - secs * 1000; all = all.filter((r) => Date.parse(r.time) >= since); }
