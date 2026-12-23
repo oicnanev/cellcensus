@@ -2304,6 +2304,16 @@ Changes in this fork, newest last, with the reason for each.
     (VM): the same list twice, `-k 0` and default (`lte_sib_decoder -k`; `sib-scan.sh` has no option yet, use `lte_sib_decoder`
     directly or the persistent decoder cfg): strong cells must not move (< 0.5 dB), weak ones drop and the weakest lose the
     RSRP; then the second drive against the Securcube (the slope should go from 0.2-0.4 towards 1). Image rebuild needed.
+    **On air (VM, same day): it does NOT behave as on synthetic pilots, so the default is now `-k 0` (the raw value, as before; `-k 1.25` stays
+    as an experiment).** 10 EARFCN, 3 repetitions each, `-k 0` against `-k 1.25`: the corrected value left half the measurements without
+    RSRP (15 of 30, one of them a strong cell) and was 1.3-5 dB lower even on the strongest cells (6200: -36.6 raw, -39.4 corrected, pilot
+    "SNR" 1.9 dB for a cell at -36 dBm, which cannot be right); weak cells -4 to -5 dB. Reason (not yet proven): srsRAN's noise estimate is the
+    residual of a pilot against its time/frequency neighbours, so anything that changes the channel between pilots (residual CFO
+    rotation between the pilot symbols, timing error, multipath) counts as noise; it was exact on a static synthetic channel (0.80 x the noise
+    at every SNR) but not on air. The VM suggested checking it against a clean noise measure (empty resource elements). *Next, if the user
+    wants it*: estimate the noise from the **guard bins** of the OFDM symbol (the FFT bins outside the occupied subcarriers, which hold only noise),
+    which does not depend on the channel at all; it needs the FFT scale of `srsran_ofdm_rx` matched (testable in the cloud) and a check
+    that the decimation / analogue filter does not shape those bins. Until then LTE RSRP of weak cells stays high (decision 78).
 
 ### Known limitations
 

@@ -62,7 +62,7 @@ struct args_t {
   float       carrier_s   = 12;  // total per carrier: new acquisitions while no SIB1
   float       si_s        = 6;   // cap on the wait for the next SI message (see si_wait)
   float       gain_offset = 62;  // srsue's phy.rx_gain_offset, so RSRP values compare
-  float       noise_k     = 1.25f; // -k: RSRP = pilot power - k * chest noise estimate (1.25 = 1 / 0.8, README 82); 0: raw
+  float       noise_k     = 0.0f;  // -k: RSRP = pilot power - k * chest noise estimate (1.25 = 1 / 0.8 on white noise); 0 (default): raw. README 82: on air the estimate counts channel variation as noise, so it is off
   int         max_cells   = 3;   // -N: cells decoded per carrier (one per N_id_2 the search sees); 1: only the strongest
   std::string log_file    = "";
   bool        server      = false;
@@ -89,8 +89,9 @@ static void usage(const char* prog)
          "  -l FILE     log file (default stdout, one-carrier mode)\n"
          "  -v          print each cell search attempt\n"
          "  -A N        receive antennas: 1 (RX1) or 2 (RX1 + RX2, diversity)\n"
-         "  -k K        noise subtracted from the RSRP: K x the channel estimator's noise estimate (default 1.25, see README 82;\n"
-         "              0 = the raw pilot power, noise included). No RSRP is reported when the signal is below half the noise.\n"
+         "  -k K        experimental: subtract K x the channel estimator's noise estimate from the RSRP (1.25 is exact for white\n"
+         "              noise; default 0 = the raw pilot power, noise included). On air that estimate also counts channel variation\n"
+         "              (README 82), so it takes too much off; no RSRP is reported when the signal is below half the noise.\n"
          "  -N N        cells decoded per carrier (default 3: the strongest and the other PSS groups the search saw; 1 = only the strongest)\n"
          "  -D PREFIX   daemon (implies -s): commands on PREFIX.in, answers on PREFIX.out (FIFOs),\n"
          "              pid in PREFIX.pid; commands also: hello, quit, rec <file> <hz> <s> <gain>\n"
@@ -373,7 +374,11 @@ static void log_rsrp(FILE* f, si_state_t& st)
   if (st.rsrp_done && !st.rsrp_logged) {
     if (st.rsrp_valid) {
       char buf[96];
-      snprintf(buf, sizeof(buf), "\t[powermeasure]\t[{\"rsrp\":%.1f,\"snr\":%.1f}]", st.rsrp_dbm, st.rsrp_snr_db);
+      if (st.rsrp_snr_db > -90) {
+        snprintf(buf, sizeof(buf), "\t[powermeasure]\t[{\"rsrp\":%.1f,\"snr\":%.1f}]", st.rsrp_dbm, st.rsrp_snr_db);
+      } else {
+        snprintf(buf, sizeof(buf), "\t[powermeasure]\t[{\"rsrp\":%.1f}]", st.rsrp_dbm);
+      }
       log_line(f, "PHY", buf);
     }
     st.rsrp_logged = true;
