@@ -80,8 +80,9 @@ class Reading:
     def set(self, **fields):
         if not self.conn:
             return
-        if self.id is None and self.scan_id is not None:
+        if self.id is None and self.scan_id is not None and not new_reading:
             # a retry of this EARFCN in the same scan completes the earlier row
+            # (not for another cell of the carrier: --new-reading)
             row = self.conn.execute(
                 "SELECT id FROM readings WHERE scan_id = ? AND earfcn = ? ORDER BY id DESC LIMIT 1",
                 (self.scan_id, earfcn)).fetchone()
@@ -213,6 +214,9 @@ if "-L" in sys.argv:
 stdout_file = "/tmp/ue.out"
 # which program wrote the log: srsue or decoder (lte_sib_decoder)
 detection = "srsue"
+# --new-reading: this log is another cell (sector) of the carrier: always its own row, never
+# the row of the first cell decoded on this EARFCN in this scan
+new_reading = "--new-reading" in sys.argv
 if "--detection" in sys.argv:
     detection = sys.argv[sys.argv.index("--detection") + 1]
 # SIB1 is sent every 80 ms: once the MIB is in, it normally follows within 1-2 s.

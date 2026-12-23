@@ -1074,13 +1074,14 @@ static const char* run_carrier(rx_t&         rx,
         }
       }
       if (pci2 < 0) { // MIB not decoded: that PSS group was a false detection or too weak
-        printf("EARFCN %d: PCI %u seen by the search, no MIB: not a cell here\n", earfcn, c.id);
+        printf("EARFCN %d: PCI %u (PSR %.1f) seen by the search, no MIB: not a cell here\n", earfcn, c.id, c.psr);
         if (f2 != stdout) {
           fclose(f2);
           remove(log2.c_str());
         }
         continue;
       }
+      printf("EARFCN %d: extra cell PCI %d (PSR %.1f): %s\n", earfcn, pci2, c.psr, s2);
       log_rsrp(f2, st2);
       log_line(f2, "DEC", std::string("[decoder] done ") + s2);
       if (f2 != stdout) {

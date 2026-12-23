@@ -223,9 +223,9 @@ dec_save () {
   fi
   # the log is complete: parse_save_sib stops at its "[decoder] done" line
   # another sector of the carrier (extra=1): its own reading only; cells.sqlite keeps one row per EARFCN
-  local legacy=(-d "$database")
-  [[ $extra -eq 1 ]] && legacy=()
-  python3 $PY_PATH/parse_save_sib.py -f "$log" -t 30 -T 30 -e "$e" "${legacy[@]}" \
+  local legacy=(-d "$database") newrow=()
+  [[ $extra -eq 1 ]] && { legacy=(); newrow=(--new-reading); }
+  python3 $PY_PATH/parse_save_sib.py -f "$log" -t 30 -T 30 -e "$e" "${legacy[@]}" "${newrow[@]}" \
       -R "$readings_database" -I "$scan_id" -L "$location_file" -o "$log" --detection decoder
   [[ $extra -eq 1 ]] && rm -f "$log"
 }

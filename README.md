@@ -2159,6 +2159,20 @@ Changes in this fork, newest last, with the reason for each.
       costs seconds (SI wait). **Test on air** (VM): `sib-scan.sh -X -K "6200 6400 3625 1300" ...` and compare the
       readings per EARFCN and the run time with `-N 1`; look for `extra` lines and for PCIs per carrier.
       Not done: the same for 5G (next PR; `nr_ssb_scan -m` already takes a second cell).
+    - **First on-air test (VM, 4 runs of 10 carriers): FAILED, then fixed.** `parse_save_sib.py` reuses the reading of the same
+      (scan, EARFCN) to complete a retry, so an extra cell overwrote the PCI, MIB, RSRP and bandwidth of the first cell's
+      reading (CGI and SIBs stayed the first cell's: a PCI from one cell with the identity of another). Fix:
+      `parse_save_sib.py --new-reading` (always its own row), passed by `sib-scan.sh` for the extra logs; reproduced
+      and checked in the cloud with two fake logs for one EARFCN (old behaviour: 1 row with the second PCI; now 2 rows).
+    - What that run also showed: real extra cells were rare here (2 MIB-only candidates in 4 runs, none with SIB1; 7 of the
+      candidates per run did not decode a MIB), and the run took 21-42 % longer with `-N 3` (the failed candidates and
+      the extra cells). The decoder now prints the PSR of each candidate and of each extra cell, so a PSR threshold
+      can be chosen from data instead of guessing. The gain is expected where sectors of one site share a carrier
+      (the Securcube drive), not at every place.
+    - Seen in the same test and not caused by this change: changing `-N` restarts the persistent decoder (its settings are
+      compared), and reopening the bladeRF in the VM dropped it from the USB bus once (19:25-19:31); `sib-scan.sh` then
+      went through every carrier with "Unable to open device", exited 0 and did not stop after 3 SDR errors. To be fixed
+      separately (open item).
 
 ### Known limitations
 
