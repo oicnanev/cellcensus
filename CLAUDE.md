@@ -386,5 +386,9 @@ cannot be tested end-to-end without it.
     `lte_sib_decoder` (status unchanged) and counted by sib-scan; image rebuild needed, not run yet.
     **2026-12-22 (README 74-75)**: `worker/asn1_ext_skip.patch` (the "32 bits" lines = srsRAN skipped unknown extension content over
     32 bits without advancing; unit-tested, NR regression unchanged; image rebuild needed); `nr_scan.py --long-min` to test the ~5 s recapture.
+    **2026-12-23 (README 76)**: Securcube vs CellCensus compared on one ~190 km drive: LTE carrier recall 87 %, NR 71 %, GSM 66 %;
+    CellCensus gives one cell per carrier (Securcube ~2); LTE RSRP +26..+40 dB (grows ~6-7 dB per channel-width doubling), NR n28 +13 / n78 -8 dB.
+    To do, in this order: several cells per carrier, RSRP calibration (+ `rsrp_offsets_nr.json`), NR 516970/528030 in the list, LTE 6400/3625/300, GSM
+    detection, second drive to validate. Raw data and report stay in `notes/` (git-ignored).
     Out of scope by the user's choice: Wi-Fi, Bluetooth, 3G.
 23. Further goals: to be defined with the user.
