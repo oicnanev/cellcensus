@@ -49,6 +49,8 @@ HackRF. It was built in three phases (decisions [63](DECISIONS.md), [64](DECISIO
   cell with SIB1 got every announced SIB2-5. On a ~190 km drive 83 % of the carriers seen by a commercial scanner
   were found (89 % when strong), 33 % of its individual cells (it lists ~2.6 cells per carrier, we find one per
   N_id_2 that is strong enough; decision 81).
+- Since decision 93 the captures of a list are analysed in parallel (one per core) after recording: `--si` on the
+  14 carriers took 65 s instead of 112 s in the VM, with a long recapture included.
 - A second cell on the same carrier is rarely decodable: most carriers are weak and cells with the same PCI mod 3
   collide (subtracting the first SSB is not done).
 - Not done: SI search spaces outside CORESET0, SI periods beyond the capture length, NR in FR2, SA-only: NSA-only

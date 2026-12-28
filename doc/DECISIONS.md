@@ -16,7 +16,7 @@ Back to the [README](../README.md).
 | bladeRF 2.0 (srsue, VM, USB, persistent decoder) | 34-36, 38-40, 43-47, 57-59, 61 |
 | `lte_sib_decoder`, wide captures, co-channel, two antennas | 48-50, 54-56, 62, 70-73 |
 | 2G (GSM) | 51-53, 91, 92 |
-| 5G NR (SSB, SIB1, SIB2-5, neighbours, further cells) | 63, 64, 66-69, 74, 75, 79, 80 |
+| 5G NR (SSB, SIB1, SIB2-5, neighbours, further cells) | 63, 64, 66-69, 74, 75, 79, 80, 93 |
 | Securcube comparison, RSRP calibration, multi-cell | 76-78, 81, 82 |
 | Project (rename, hygiene, docs layout) | 11, 12, 31, 60, 83 |
 
@@ -1639,3 +1639,11 @@ Back to the [README](../README.md).
     Cost, measured in the VM: a 2G scan takes 29 s instead of 13 s (six captures recorded one after another). They no
     longer fit the 2 GB of `/dev/shm` (they would go to disk): `shm_size` is 4 GB in docker-compose. The numpy decoder
     (`LTE_GSM_NUMPY=1`) does not combine. Needs an image rebuild.
+
+93. **5G: the captures are analysed in parallel** (2026-12-28). A 5G round was the longest part of a cycle (median
+    169 s, LTE 74 s, 2G 13 s). Timed on the 14-carrier list with `--si` in the VM: 24 s recording, then 88 s of
+    `nr_ssb_scan` run one carrier at a time on 8 cores. `nr_scan.py` now runs one per core once the decoder has
+    recorded every capture: the same list took 65 s instead of 112 s, including a 16 s long recapture. Nothing is
+    decoded while the radio records (on 2G that lost samples); with a `bladeRF-cli` session, which is still recording
+    meanwhile, it stays one at a time. Also: a Stop now runs the clean-up, so the captures (up to 1.3 GB found in
+    `/tmp` after one) are removed. No image rebuild.

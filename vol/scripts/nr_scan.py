@@ -26,6 +26,7 @@ import subprocess
 import tempfile
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gsm_scan  # noqa: E402  (decoder_pid, DEC_PREFIX, tmp_dir)
@@ -398,6 +399,7 @@ def main():
     p.add_argument("--center", type=float, help="with --file: RF centre frequency of the capture (Hz)")
     a = p.parse_args()
     a.sib1 = a.sib1 or a.si
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))   # web app Stop: run the finally blocks (captures removed)
 
     if a.file:
         if not a.arfcn or not a.center:
@@ -444,18 +446,29 @@ def main():
         if use_dec:
             print("[nr] using the open lte_sib_decoder (no new open of the bladeRF)", flush=True)
 
+        # analyses run in parallel, one nr_ssb_scan per SSB (decision 93). With the decoder every
+        # capture is recorded before the first one is ready, so nothing competes with the radio; a
+        # bladeRF-cli session is still recording meanwhile: one analysis at a time there
+        pool = ThreadPoolExecutor((os.cpu_count() or 1) if use_dec else 1)
         try:
             rec.start()
+            jobs = {}   # capture index -> [(arfcn, future)]
             for i, (centre, g, ns) in enumerate(plan):
                 if not rec.wait(i):
+                    continue
+                jobs[i] = [(arfcn, pool.submit(analyse, files[i], centre, arfcn, a.gain if a.gain is not None else g, skip,
+                                               sib1=a.sib1, si=a.si, multi=not a.single and a.sib1,
+                                               offset_db=offsets.get(band_of(nr_arfcn_to_hz(arfcn)), 0.0)))
+                           for arfcn in ns]
+            for i, (centre, g, ns) in enumerate(plan):
+                if i not in jobs:
                     print("[nr] capture at %.2f MHz failed" % (centre / 1e6), flush=True)
                     failed += 1
                     continue
                 gain = a.gain if a.gain is not None else g
                 loc = location.current(a.location_file)
-                for arfcn in ns:
-                    top = analyse(files[i], centre, arfcn, gain, skip, sib1=a.sib1, si=a.si, multi=not a.single and a.sib1,
-                                  offset_db=offsets.get(band_of(nr_arfcn_to_hz(arfcn)), 0.0))
+                for arfcn, job in jobs[i]:
+                    top = job.result()
                     saved = []
                     longest = 0
                     for k, res in enumerate([top] + ((top or {}).get("others") or [])):
@@ -501,6 +514,7 @@ def main():
                         time.strftime("%H%M%S"), i, centre / 1e6)))
                 os.unlink(files[i])
         finally:
+            pool.shutdown(cancel_futures=True)
             rec.stop()
             for f in files:
                 try:
