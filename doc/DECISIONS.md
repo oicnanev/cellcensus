@@ -1623,6 +1623,8 @@ Back to the [README](../README.md).
     0.95 / 0.98 (worse), all the hits and +-40 samples for the SCH.
     **Measured on the same captures** (mean per capture set, before -> after): cells with BSIC 24 -> 31, with CI
     20.8 -> 24.8; cells with CI that the Securcube also listed 16.5 -> 20.5 (of 42 it saw in 93 minutes). The decode of
-    one set takes about 0.5 s longer. **Not yet run live** (the bladeRF dropped off the VM's USB bus before the test);
-    rebuild the image. Still open: some weak carriers find the FCCH but never the SCH, and a few weak or co-channel
+    one set takes about 0.5 s longer. **Live (VM, same place, same day, image rebuilt)**: 5 cycles of the known-EARFCN preset + 2G against the
+    24 2G scans of the side-by-side run, mean per scan: BSIC 22.6 -> 30.6, CI 18.2 -> 23.4, CI also listed by the
+    Securcube 15.5 -> 21.2 (its list is from the earlier window); ARFCN 107, 110, 112, 117 and 120 came with their CI
+    in 5 of 5. 2G takes 13 s as before. Still open: some weak carriers find the FCCH but never the SCH, and a few weak or co-channel
     ones decode only part of their BCCH blocks.
