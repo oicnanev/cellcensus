@@ -15,7 +15,7 @@ Back to the [README](../README.md).
 | Readings database, location, web app | 13, 15-21, 24, 25, 27, 29-33, 37, 41, 65, 66, 84-90 |
 | bladeRF 2.0 (srsue, VM, USB, persistent decoder) | 34-36, 38-40, 43-47, 57-59, 61 |
 | `lte_sib_decoder`, wide captures, co-channel, two antennas | 48-50, 54-56, 62, 70-73 |
-| 2G (GSM) | 51-53 |
+| 2G (GSM) | 51-53, 91 |
 | 5G NR (SSB, SIB1, SIB2-5, neighbours, further cells) | 63, 64, 66-69, 74, 75, 79, 80 |
 | Securcube comparison, RSRP calibration, multi-cell | 76-78, 81, 82 |
 | Project (rename, hygiene, docs layout) | 11, 12, 31, 60, 83 |
@@ -1609,3 +1609,20 @@ Back to the [README](../README.md).
     the script and in `doc/webapp.md`). The README keeps one picture, the gallery is in `doc/webapp.md`, with a short "On a trip"
     guide. The Summary bars say "unknown" for readings without a PLMN (a PSS-only detection), instead of "?"; the description box
     of the Tracks view is wider.
+
+91. **2G: the FCCH detector threw the strongest cells away** (2026-12-28). A stationary side-by-side run with the Securcube
+    (same place and time) had CellCensus weakest on 2G: it named about half of the Securcube's cells per cycle, and some
+    strong ones only in a few cycles. On 4 saved captures (30.72 MSPS, the persistent decoder's) the cause was the FCCH
+    step, not the signal: several of the strongest carriers gave 70-110 tone-like hits (coherence up to 1.0) where a
+    carrier that decodes gives about 26, and the filter asked for 40 % of the hits to have a partner on the
+    51-multiframe, so the real FCCHs were thrown out with the false ones. *Changed* (`gsm_decoder.cc` and the numpy
+    `gsm_decode.py`): keep the largest set of hits on one FCCH grid (frames 0 10 20 30 40 of 51, +-40 samples, at least
+    6); skip 1000 samples after a hit instead of 4000, so that a false hit does not hide the FCCH right after it; and
+    drop the 0.4 s FCCH pre-search (`--presearch` is gone), which lost cells and saved almost nothing. The two
+    agreeing SCH still guard against false cells. Tried with no effect on the CI count: a coherence threshold of
+    0.95 / 0.98 (worse), all the hits and +-40 samples for the SCH.
+    **Measured on the same captures** (mean per capture set, before -> after): cells with BSIC 24 -> 31, with CI
+    20.8 -> 24.8; cells with CI that the Securcube also listed 16.5 -> 20.5 (of 42 it saw in 93 minutes). The decode of
+    one set takes about 0.5 s longer. **Not yet run live** (the bladeRF dropped off the VM's USB bus before the test);
+    rebuild the image. Still open: some weak carriers find the FCCH but never the SCH, and a few weak or co-channel
+    ones decode only part of their BCCH blocks.

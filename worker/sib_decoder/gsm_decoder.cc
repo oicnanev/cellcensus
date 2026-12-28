@@ -8,7 +8,7 @@
 // gsm_decode.py parses them.
 //
 //   gsm_decoder -i file.iq -f centre_hz -r rate [-w bw] [-a "arfcn ..."] [--int8]
-//               [--secs S] [--presearch S] [--fcch-max-hz F] [-j threads]
+//               [--secs S] [--fcch-max-hz F] [-j threads]
 #include <fftw3.h>
 
 #include <algorithm>
@@ -241,24 +241,26 @@ static std::map<int, Stream> channelize(const Capture& cap, double fs, double fc
 
 static std::mutex fftw_plan_lock;  // FFTW planning is not thread safe
 
-static std::vector<long> fcch_pattern(const std::vector<long>& hits, int tol = 40, double frac = 0.4)
+// The hits on one 51-multiframe grid (FCCH in frames 0 10 20 30 40): the largest
+// such set, each hit tried in turn as each of the five. A strong carrier also gives
+// tone-like hits at random places, several times more than real FCCHs, so asking
+// for a fraction of the hits to fit threw the strongest cells away.
+static std::vector<long> fcch_pattern(const std::vector<long>& hits, int tol = 40, size_t min_n = 6)
 {
-  static const int K[] = {10, 11, 20, 21, 30, 31, 40, 41, 51};
-  std::set<size_t> ok;
-  for (size_t i = 0; i < hits.size(); i++)
-    for (size_t j = i + 1; j < hits.size(); j++) {
-      long d = hits[j] - hits[i];
-      long k = lround((double)d / FRAME);
-      if (k > 51) break;
-      if (std::labs(d - k * FRAME) <= tol && std::find(std::begin(K), std::end(K), k) != std::end(K)) {
-        ok.insert(i);
-        ok.insert(j);
+  std::vector<long> best, on;
+  if (hits.size() < min_n) return best;
+  for (long anchor : hits)
+    for (int a = 0; a < 50; a += 10) {
+      on.clear();
+      for (long h : hits) {
+        long d = h - anchor, k = lround((double)d / FRAME);
+        long m = ((k + a) % 51 + 51) % 51;
+        if (std::labs(d - k * FRAME) <= tol && m % 10 == 0 && m <= 40) on.push_back(h);
       }
+      if (on.size() > best.size()) best = on;
     }
-  std::vector<long> out;
-  if (ok.size() < 3 || ok.size() < frac * hits.size()) return out;
-  for (size_t i : ok) out.push_back(hits[i]);
-  return out;
+  if (best.size() < min_n) best.clear();
+  return best;
 }
 
 // exp(-j 2 pi n / 8): the FCCH tone (R/4) and the GMSK pi/2 per symbol at 2 SPS
@@ -307,7 +309,7 @@ static std::vector<long> find_fcch(const Stream& z, double* dfo)
       }
     long mid = j + (long)(sum / cnt);
     hits.push_back(mid + L / 2 - BURST * SPS / 2);
-    i = j + 4000;
+    i = j + 1000;  // short: a false hit must not hide the FCCH right after it
   }
   hits = fcch_pattern(hits);
   if (hits.empty()) return hits;
@@ -711,7 +713,7 @@ static Result decode_channel(int arfcn, const Stream& z)
 
 // ------------------------------------------------------------------ main
 
-static std::vector<Result> run_parallel(const std::map<int, Stream>& ch, int threads, bool fcch_only)
+static std::vector<Result> run_parallel(const std::map<int, Stream>& ch, int threads)
 {
   std::vector<int> keys;
   for (auto& kv : ch) keys.push_back(kv.first);
@@ -719,14 +721,7 @@ static std::vector<Result> run_parallel(const std::map<int, Stream>& ch, int thr
   std::atomic<size_t> next(0);
   auto work = [&]() {
     for (size_t i; (i = next++) < keys.size();) {
-      const auto& z = ch.at(keys[i]);
-      if (fcch_only) {
-        double df;
-        out[i].arfcn = keys[i];
-        out[i].fcch = find_fcch(z, &df).size();
-      } else {
-        out[i] = decode_channel(keys[i], z);
-      }
+      out[i] = decode_channel(keys[i], ch.at(keys[i]));
     }
   };
   std::vector<std::thread> th;
@@ -738,7 +733,7 @@ static std::vector<Result> run_parallel(const std::map<int, Stream>& ch, int thr
 int main(int argc, char** argv)
 {
   const char* path = nullptr;
-  double fc = 0, fs = 56e6, bw = 0, secs = 0, pre = 0.4;
+  double fc = 0, fs = 56e6, bw = 0, secs = 0;
   bool int8 = false;
   int threads = std::max(1u, std::thread::hardware_concurrency());
   std::vector<int> arfcns;
@@ -751,7 +746,6 @@ int main(int argc, char** argv)
     else if (a == "-w") bw = atof(val());
     else if (a == "-j") threads = atoi(val());
     else if (a == "--secs") secs = atof(val());
-    else if (a == "--presearch") pre = atof(val());
     else if (a == "--fcch-max-hz") FCCH_MAX_HZ = atof(val());
     else if (a == "--int8") int8 = true;
     else if (a == "-a") {
@@ -759,7 +753,7 @@ int main(int argc, char** argv)
       for (char* t = strtok(s, " ,"); t; t = strtok(nullptr, " ,")) arfcns.push_back(atoi(t));
     } else {
       fprintf(stderr, "usage: gsm_decoder -i file.iq -f centre_hz -r rate [-w bw] -a \"arfcns\" [--int8] "
-                      "[--secs S] [--presearch S] [--fcch-max-hz F] [-j threads]\n");
+                      "[--secs S] [--fcch-max-hz F] [-j threads]\n");
       return 2;
     }
   }
@@ -779,20 +773,9 @@ int main(int argc, char** argv)
   }
   auto t0 = std::chrono::steady_clock::now();
   auto secs_since = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
-  if (pre > 0 && arfcns.size() > 8) {
-    // FCCH look on a short part first: most channels carry no BCCH
-    auto shortc = channelize(cap, fs, fc, bw, arfcns, pre, threads);
-    auto r = run_parallel(shortc, threads, true);
-    std::vector<int> found;
-    for (auto& x : r)
-      if (x.fcch >= 3) found.push_back(x.arfcn);
-    fprintf(stderr, "FCCH on %zu of %zu channels (%.1f s)\n", found.size(), shortc.size(), secs_since());
-    arfcns = found;
-  }
-  if (arfcns.empty()) return 0;
   auto ch = channelize(cap, fs, fc, bw, arfcns, secs, threads);
   double tc = secs_since();
-  auto res = run_parallel(ch, threads, false);
+  auto res = run_parallel(ch, threads);
   fprintf(stderr, "channelised %zu in %.1f s, decoded in %.1f s\n", ch.size(), tc, secs_since() - tc);
   for (auto& r : res) {
     if (r.bsic < 0) continue;

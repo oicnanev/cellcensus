@@ -165,7 +165,7 @@ def find_fcch(z):
         mid = j + int(plateau.mean())
         start = mid + L // 2 - 148 * SPS // 2   # burst centre -> burst start
         hits.append(start)
-        i = j + 4000
+        i = j + 1000   # short: a false hit must not hide the FCCH right after it
     hits = fcch_pattern(hits)
     # frequency offset: FFT peak of the tone around each FCCH (robust to a
     # misplaced window, unlike the phase of w[n] w*[n-1])
@@ -194,26 +194,26 @@ def find_fcch(z):
     return starts, df
 
 
-_FCCH_K = (10, 11, 20, 21, 30, 31, 40, 41, 51)
-
-
-def fcch_pattern(hits, tol=40, frac=0.4):
-    """hits with another FCCH-like hit 10, 11, 20, 21 ... frames away (FCCH
-    frames 0 10 20 30 40 of each 51-multiframe). Other carriers (LTE, noise)
-    give tone-like hits too, at random distances: when most hits have no such
-    partner, the channel is not a BCCH."""
-    ok = set()
-    for i in range(len(hits)):
-        for j in range(i + 1, len(hits)):
-            d = hits[j] - hits[i]
-            k = round(d / FRAME)
-            if k > 51:
-                break
-            if abs(d - k * FRAME) <= tol and k in _FCCH_K:
-                ok.update((i, j))
-    if len(ok) < 3 or len(ok) < frac * len(hits):
+def fcch_pattern(hits, tol=40, min_n=6):
+    """the hits on one 51-multiframe grid (FCCH in frames 0 10 20 30 40): the
+    largest such set, each hit tried in turn as each of the five. A strong
+    carrier also gives tone-like hits at random places, several times more
+    than real FCCHs, so asking for a fraction of the hits to fit threw the
+    strongest cells away."""
+    if len(hits) < min_n:
         return []
-    return [hits[i] for i in sorted(ok)]
+    h = np.asarray(hits)
+    d = h[None, :] - h[:, None]                       # [anchor, hit]
+    k = np.rint(d / FRAME).astype(int)
+    near = np.abs(d - k * FRAME) <= tol
+    best = np.zeros(len(h), bool)
+    for a in range(0, 50, 10):
+        m = (k + a) % 51
+        on = near & (m % 10 == 0) & (m <= 40)
+        row = on[np.argmax(on.sum(axis=1))]
+        if row.sum() > best.sum():
+            best = row
+    return [int(x) for x in h[best]] if best.sum() >= min_n else []
 
 
 def derotate(z, df):
@@ -496,21 +496,17 @@ def decode_channel(z):
 CHANS = {}
 
 
-def _fcch_count(ar):
-    return ar, len(find_fcch(CHANS[ar])[0])
-
-
 def _decode_one(ar):
     return ar, decode_channel(CHANS[ar])
 
 
-def decode_capture_cpp(path, fs, fc, arfcns, bw=None, jobs=8, secs=None, presearch=0.4,
+def decode_capture_cpp(path, fs, fc, arfcns, bw=None, jobs=8, secs=None,
                        dtype=np.int16, log=None):
     """the same with gsm_decoder (C++, in the image): ~5x faster. Its SI
     messages come as hex and are parsed here."""
     import subprocess
     cmd = ["gsm_decoder", "-i", path, "-f", repr(fc), "-r", repr(fs), "-w", repr(bw or 0.8 * fs),
-           "-a", " ".join(map(str, arfcns)), "-j", str(jobs), "--presearch", repr(presearch or 0),
+           "-a", " ".join(map(str, arfcns)), "-j", str(jobs),
            "--fcch-max-hz", repr(FCCH_MAX_HZ)]
     if secs:
         cmd += ["--secs", repr(secs)]
@@ -536,25 +532,16 @@ def decode_capture_cpp(path, fs, fc, arfcns, bw=None, jobs=8, secs=None, presear
     return out
 
 
-def decode_capture(path, fs, fc, arfcns, bw=None, jobs=8, secs=None, presearch=0.4,
+def decode_capture(path, fs, fc, arfcns, bw=None, jobs=8, secs=None,
                    dtype=np.int16, full_scale=2048, log=None):
     """decode every BCCH among `arfcns` in a capture file -> list of result
     dicts (with "arfcn"), in the order they finish. Uses gsm_decoder (C++)
     when it is installed, unless LTE_GSM_NUMPY is set."""
     if shutil.which("gsm_decoder") and not os.environ.get("LTE_GSM_NUMPY"):
-        return decode_capture_cpp(path, fs, fc, arfcns, bw, jobs, secs, presearch, dtype, log)
+        return decode_capture_cpp(path, fs, fc, arfcns, bw, jobs, secs, dtype, log)
     import multiprocessing as mp
     global CHANS
-    t = time.time()
     kw = dict(bw=bw, jobs=jobs, dtype=dtype, full_scale=full_scale)
-    if presearch and len(arfcns) > 8:
-        # FCCH look on a short part first: most channels carry no BCCH
-        CHANS = channelize(path, fs, fc, arfcns, secs=presearch, **kw)
-        with mp.get_context("fork").Pool(jobs) as pool:
-            found = [ar for ar, n in pool.imap(_fcch_count, list(CHANS)) if n >= 3]
-        if log:
-            log("FCCH on %d of %d channels (%.1f s)" % (len(found), len(CHANS), time.time() - t))
-        arfcns = found
     CHANS = channelize(path, fs, fc, arfcns, secs=secs, **kw) if arfcns else {}
     out = []
     with mp.get_context("fork").Pool(jobs) as pool:
@@ -575,12 +562,11 @@ def main():
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count())
     p.add_argument("-w", "--bw", type=float, help="analog bandwidth (default 0.8 x rate)")
     p.add_argument("--secs", type=float, help="use only this much of the capture")
-    p.add_argument("--presearch", type=float, default=0.4, help="seconds for the FCCH presearch (0: off)")
     p.add_argument("--int8", action="store_true", help="HackRF 8-bit samples (default bladeRF SC16)")
     a = p.parse_args()
     t = time.time()
     res = decode_capture(a.iq, a.rate, a.fc, a.arfcn or band_arfcns(a.band), a.bw, a.jobs, a.secs,
-                         a.presearch, np.int8 if a.int8 else np.int16, 128 if a.int8 else 2048,
+                         np.int8 if a.int8 else np.int16, 128 if a.int8 else 2048,
                          log=lambda m: print(m, file=sys.stderr))
     for r in sorted(res, key=lambda r: arfcn_freq(r["arfcn"])):
         if r.get("bsic") is not None:

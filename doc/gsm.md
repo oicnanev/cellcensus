@@ -39,6 +39,11 @@ the [readings database](database.md#readings-database). Nothing is transmitted.
   `gsm_decode.py file.iq -f 942.5e6 -r 56e6 -w 50e6 -b 900` (`--int8` for a
   HackRF file), one JSON line per cell.
 
+Finding the cells: the FCCH tone of a BCCH carrier is searched in every ARFCN
+of the capture; strong carriers also give false tone-like hits, so only the
+largest set of hits that falls on one 51-multiframe grid counts (decision 91),
+and a cell is reported only after two SCH bursts that agree.
+
 Limits: SI2 neighbour lists are decoded only in the "bit map 0" format
 (GSM-900); other formats (range 128/256/512/1024, variable bit map, used on
 DCS-1800) are kept as hex. The level is in dBFS, not dBm (not calibrated).
