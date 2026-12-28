@@ -12,8 +12,8 @@ two, all recorded in one bladeRF-cli session. HackRF: 20 MSPS, 3 + 5 captures.
 With a persistent lte_sib_decoder running (sib-scan.sh -P) the bladeRF is not
 opened again: the decoder records at its 30.72 MSPS (23 MHz usable: 2 + 4
 captures), which avoids the USB resets that opening the board causes in a VM.
-Each capture is 1.2 s (every SI3 slot of the 51-multiframe cycle comes at
-least once), decoded by gsm_decoder (C++) while the next ones are recorded.
+Each capture is 3 s (about three SI3 repetitions, which gsm_decoder adds up
+for weak cells, decision 92), decoded by gsm_decoder (C++) while the next ones are recorded.
 """
 import argparse
 import json
@@ -335,7 +335,7 @@ def main():
     p.add_argument("--ppm", type=float, default=0.0, help="SDR clock error (positive tunes higher)")
     p.add_argument("--gain-low", help="GSM-900 gain (bladeRF dB, HackRF lna,vga)")
     p.add_argument("--gain-high", help="DCS-1800 gain")
-    p.add_argument("--secs", type=float, default=1.2)
+    p.add_argument("--secs", type=float, default=3.0)
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count())
     a = p.parse_args()
     sdr = a.sdr

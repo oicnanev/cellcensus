@@ -15,7 +15,7 @@ Back to the [README](../README.md).
 | Readings database, location, web app | 13, 15-21, 24, 25, 27, 29-33, 37, 41, 65, 66, 84-90 |
 | bladeRF 2.0 (srsue, VM, USB, persistent decoder) | 34-36, 38-40, 43-47, 57-59, 61 |
 | `lte_sib_decoder`, wide captures, co-channel, two antennas | 48-50, 54-56, 62, 70-73 |
-| 2G (GSM) | 51-53, 91 |
+| 2G (GSM) | 51-53, 91, 92 |
 | 5G NR (SSB, SIB1, SIB2-5, neighbours, further cells) | 63, 64, 66-69, 74, 75, 79, 80 |
 | Securcube comparison, RSRP calibration, multi-cell | 76-78, 81, 82 |
 | Project (rename, hygiene, docs layout) | 11, 12, 31, 60, 83 |
@@ -1628,3 +1628,14 @@ Back to the [README](../README.md).
     Securcube 15.5 -> 21.2 (its list is from the earlier window); ARFCN 107, 110, 112, 117 and 120 came with their CI
     in 5 of 5. 2G takes 13 s as before. Still open: some weak carriers find the FCCH but never the SCH, and a few weak or co-channel
     ones decode only part of their BCCH blocks.
+
+92. **2G: weak cells get their CI by adding up repeated SI3 blocks** (2026-12-28). In the side-by-side run the cells
+    still missed were found (FCCH, SCH) but almost all their BCCH blocks failed the Fire code. A longer capture alone
+    did not help (1.2 s vs 3 s: 25 -> 26 of 45 Securcube cells over three recordings). `gsm_decoder` now keeps the soft
+    bits of failed blocks at the SI3 (TC 2, 6) and SI4 (TC 3, 7) slots and decodes their sum (each pair with the new
+    block, then all of them); the 40-bit Fire code rejects sums of different messages. On the same three 3 s recordings:
+    cells with CI 22/25/23 -> 29/32/30, in the Securcube list 26 -> 29 of 45 (union); no (ARFCN, BSIC) got two CIs.
+    With 1.2 s there is only about one repetition, so nothing to add: the capture is now **3 s** (2.1 s gave 26/30/23).
+    Cost, measured in the VM: a 2G scan takes 29 s instead of 13 s (six captures recorded one after another). They no
+    longer fit the 2 GB of `/dev/shm` (they would go to disk): `shm_size` is 4 GB in docker-compose. The numpy decoder
+    (`LTE_GSM_NUMPY=1`) does not combine. Needs an image rebuild.

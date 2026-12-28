@@ -689,6 +689,13 @@ static Result decode_channel(int arfcn, const Stream& z)
   const Est& e = EST_TSC[res.bsic & 7];
   long first = fn0 - fn0 % 51 - 51 * (floordiv(s00, FRAME) / 51 + 1);
   std::set<std::string> seen;
+  auto keep = [&](const std::vector<uint8_t>& msg, int tc) {
+    char hex[64];
+    for (int i = 0; i < 23; i++) sprintf(hex + 2 * i, "%02x", msg[i]);
+    if (seen.insert(hex).second) res.msgs.push_back({tc, hex});
+  };
+  // blocks that failed where SI3 (TC 2 and 6) and SI4 (TC 3 and 7) are sent, per group
+  std::vector<std::vector<double>> failed[2];
   for (long base = first; base < first + 51 * 40; base += 51) {
     long st[4];
     for (int f = 0; f < 4; f++) st[f] = s00 + (base + 2 + f - fn0) * FRAME;
@@ -702,11 +709,36 @@ static Result decode_channel(int arfcn, const Stream& z)
       b[f] = bb[f];
     }
     if (!all) continue;
+    int tc = (int)(((base / 51) % 8 + 8) % 8);
     std::vector<uint8_t> msg;
-    if (!decode_xcch(b, &msg)) continue;
-    char hex[64];
-    for (int i = 0; i < 23; i++) sprintf(hex + 2 * i, "%02x", msg[i]);
-    if (seen.insert(hex).second) res.msgs.push_back({(int)(((base / 51) % 8 + 8) % 8), hex});
+    if (decode_xcch(b, &msg)) {
+      keep(msg, tc);
+    } else if (tc % 4 >= 2) {
+      // a weak cell: the message repeats unchanged, so add the soft bits of this block to
+      // each earlier failed one (and to all of them) and decode the sum; the Fire code
+      // rejects sums of different messages
+      auto& g = failed[tc % 4 - 2];
+      std::vector<double> cur(4 * BURST);
+      for (int f = 0; f < 4; f++) std::copy(bb[f], bb[f] + BURST, &cur[f * BURST]);
+      auto attempt = [&](const std::vector<double>& sum) {
+        const double* c[4] = {&sum[0], &sum[BURST], &sum[2 * BURST], &sum[3 * BURST]};
+        if (!decode_xcch(c, &msg)) return false;
+        keep(msg, tc);
+        return true;
+      };
+      std::vector<double> all_sum = cur;
+      bool done = false;
+      for (auto& old : g) {
+        std::vector<double> sum = cur;
+        for (int k = 0; k < 4 * BURST; k++) {
+          sum[k] += old[k];
+          all_sum[k] += old[k];
+        }
+        done = done || attempt(sum);
+      }
+      if (!done && g.size() > 1) attempt(all_sum);
+      g.push_back(std::move(cur));
+    }
   }
   return res;
 }

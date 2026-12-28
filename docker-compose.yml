@@ -5,8 +5,8 @@ x-sdr: &sdr
   build: ./worker/
   image: cellcensus-worker
   privileged: true
-  # gsm_scan.py keeps its wide captures and channel buffers in /dev/shm (64 MB by default)
-  shm_size: "2gb"
+  # gsm_scan.py keeps its wide captures and channel buffers in /dev/shm (64 MB by default; a 2G scan holds up to 2.6 GB of 3 s captures)
+  shm_size: "4gb"
   # reap orphaned children (srsue, hackrf_*) when a scan is stopped
   init: true
   cap_add:
